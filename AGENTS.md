@@ -39,16 +39,19 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 계층 | 위치 | 규칙 |
 | --- | --- | --- |
 | Main | `Assets/Scripts/Main.cs` | 시스템 생성, 초기화 순서, 프레임 호출 순서, 씬 연결, 정리 순서를 이 파일에서 직접 관리 |
-| System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
-| Helper | `GameInputHelper`, `GameUnitHelper`, `GameUIHelper` | Unity 의존 코드. 시스템이 내부에서 직접 생성 |
+| System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameCameraSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
+| Helper | `GameInputHelper`, `GameCameraHelper`, `GameUnitHelper`, `GameUIHelper` | Unity 의존 코드. 시스템이 내부에서 직접 생성 |
 
-- 초기화 순서는 `Data → Flow → Scene → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick → UI.Tick`입니다.
+- 초기화 순서는 `Data → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick → UI.Tick`입니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 이벤트 버스는 만들지 않습니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
 - 왼쪽 고정 UI는 `SidePanelView`와 `SidePanelPresenter`이고, 프리팹은 `Assets/Resources/UI/SidePanel.prefab`입니다. `GameUIHelper`가 `Resources.Load`로 불러 UI 루트에 붙입니다. 현재는 자리 표시용 패널만 있습니다.
-- 오른쪽 메인 영역에 미니게임을 비추는 카메라 설정은 아직 없습니다.
+- 카메라 환경은 `GameCameraSystem`이 관리합니다. `CameraViewType.Side2D`(정면 직교, 2D처럼 보임)와 `CameraViewType.TiltedTop3D`(기울어진 원근 탑뷰) 두 가지이며, 미니게임이 시작할 때 `Main.Instance.Camera.SetView(...)`로 바꿉니다.
+- 환경별 값과 메인 영역 비율(`MainViewport`, 사이드 패널을 뺀 오른쪽 75%)은 `Assets/Resources/Camera/GameCameraSettings.asset`에 있습니다. 에셋이 없으면 `GameCameraSettings`의 코드 기본값을 씁니다. 카메라는 씬의 `MainCamera` 태그 카메라를 잡아 쓰고, 없으면 새로 만듭니다.
+- 유닛 이동 평면은 카메라 환경을 따릅니다. 2D는 화면 평면(XY), 3D 탑뷰는 바닥 평면(XZ)입니다 (`Camera.MovesOnGround`). 환경을 바꿔도 유닛 위치는 그대로이므로 미니게임이 시작할 때 배치를 맡습니다.
+- 개발용으로 F1이 두 카메라 환경을 번갈아 바꿉니다 (`GameInputBindings.DebugToggleCameraView`).
 - 네트워크 시스템은 로컬 프로토타입 범위 밖이라 없습니다.
 - 플레이어 입력은 플레이어 번호(0 = 1P, 1 = 2P)로 구분합니다. 이동 값은 `Main.Instance.Input.GetMove(playerIndex)`에서 읽고, 상호작용은 `Interact` Command로 들어와 Handler가 `Units.Interact(playerIndex)`를 호출합니다.
 - 키를 바꿀 때는 `GameInputBindings.cs`만 고칩니다. 다른 곳에 키 경로를 쓰지 않습니다.

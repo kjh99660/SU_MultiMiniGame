@@ -33,12 +33,15 @@ public sealed class GameUnitSystem
         if (!IsInitialized || !Main.Instance.Flow.IsPlaying) return;
 
         GameInputSystem input = Main.Instance.Input;
+        // 이동 평면은 현재 카메라 환경을 따른다.
+        bool onGround = Main.Instance.Camera.MovesOnGround;
+
         for (int i = 0; i < Units.PlayerCount; i++)
         {
             MovementInput move = input.GetMove(i);
             if (move.X == 0f && move.Y == 0f) continue;
 
-            Units.Move(i, move.X, move.Y, deltaTime);
+            Units.Move(i, move.X, move.Y, onGround, deltaTime);
         }
     }
 

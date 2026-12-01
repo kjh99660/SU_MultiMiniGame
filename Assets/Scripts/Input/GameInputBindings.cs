@@ -36,5 +36,8 @@ public static class GameInputBindings
         }
     };
 
+    // 개발용. 카메라 환경(2D, 3D 탑뷰)을 번갈아 바꾼다. 필요 없으면 빈 배열로 둔다.
+    public static readonly string[] DebugToggleCameraView = { "<Keyboard>/f1" };
+
     public static int PlayerCount => Players.Length;
 }

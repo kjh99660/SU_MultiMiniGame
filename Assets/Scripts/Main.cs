@@ -10,6 +10,7 @@ public sealed class Main : MonoBehaviour
     public GameDataSystem Data;
     public GameFlowSystem Flow;
     private GameSceneSystem _scene;
+    public GameCameraSystem Camera;
     public GameUnitSystem Units;
     public GameInputSystem Input;
     public GameUISystem UI;
@@ -41,16 +42,18 @@ public sealed class Main : MonoBehaviour
         Data = new GameDataSystem();
         Flow = new GameFlowSystem();
         _scene = new GameSceneSystem();
+        Camera = new GameCameraSystem();
         Units = new GameUnitSystem();
         Input = new GameInputSystem();
         UI = new GameUISystem();
 
         try
         {
-            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow, UI, Units를 잡으므로 이 순서를 지킨다.
+            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow, UI, Units, Camera를 잡으므로 이 순서를 지킨다.
             Data.Initialize();
             Flow.Initialize();
             _scene.Initialize();
+            Camera.Initialize();
             Units.Initialize();
             UI.Initialize();
             Input.Initialize();
@@ -98,9 +101,11 @@ public sealed class Main : MonoBehaviour
         if (next.IsValid() && next.isLoaded)
         {
             _scene.Bind(next.handle);
+            Camera.BindScene();
         }
         else
         {
+            Camera.UnbindScene();
             _scene.Unbind();
         }
 
@@ -122,6 +127,7 @@ public sealed class Main : MonoBehaviour
 
         Input.Clear();
         Units.DespawnPlayers();
+        Camera.UnbindScene();
         _scene.Unbind();
         Flow.BeginSceneChange();
     }
@@ -134,6 +140,7 @@ public sealed class Main : MonoBehaviour
         Input.Clear();
         UI.UnbindScene();
         Units.DespawnPlayers();
+        Camera.UnbindScene();
         _scene.Unbind();
         Flow.BeginSceneChange();
     }
@@ -154,6 +161,7 @@ public sealed class Main : MonoBehaviour
         Input?.Shutdown();
         UI?.Shutdown();
         Units?.Shutdown();
+        Camera?.Shutdown();
         _scene?.Shutdown();
         Flow?.Shutdown();
         Data?.Shutdown();

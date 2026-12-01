@@ -17,10 +17,11 @@ public sealed class PlayerUnit : MonoBehaviour
         ApplyColor();
     }
 
-    // 지금은 기본 카메라 기준 화면 평면(XY)으로 움직인다. 미니게임 시점이 정해지면 바꾼다.
-    public void Move(float x, float y, float deltaTime)
+    // onGround면 바닥 평면(XZ), 아니면 화면 평면(XY)에서 움직인다. 입력의 위쪽이 +Y 또는 +Z다.
+    public void Move(float x, float y, bool onGround, float deltaTime)
     {
-        transform.position += new Vector3(x, y, 0f) * (MoveSpeed * deltaTime);
+        Vector3 direction = onGround ? new Vector3(x, 0f, y) : new Vector3(x, y, 0f);
+        transform.position += direction * (MoveSpeed * deltaTime);
     }
 
     // 상호작용 동작은 미니게임이 정해지면 채운다. 로그는 입력 확인용이다.

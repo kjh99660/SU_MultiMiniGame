@@ -6,7 +6,9 @@ public enum GameInputCommandType
     Move,
     Interact,
     Menu,
-    DismissPopUp
+    DismissPopUp,
+    // 개발용
+    DebugToggleCameraView
 }
 
 public struct MovementInput

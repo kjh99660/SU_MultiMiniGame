@@ -13,6 +13,7 @@ public sealed class GameInputHelper
     private ICommandQueue _queue;
     private InputActionAsset _asset;
     private InputAction _menu;
+    private InputAction _debugCameraView;
     private InputAction[] _moves;
     private InputAction[] _interacts;
     private Action<InputAction.CallbackContext>[] _interactCallbacks;
@@ -22,7 +23,28 @@ public sealed class GameInputHelper
         _queue = queue;
 
         CreatePlayerActions();
+        CreateDebugActions();
         CreateMenuAction();
+    }
+
+    private void CreateDebugActions()
+    {
+        InputAction action = new InputAction("DebugToggleCameraView", InputActionType.Button);
+        AddBindings(action, GameInputBindings.DebugToggleCameraView);
+        if (action.bindings.Count == 0)
+        {
+            action.Dispose();
+            return;
+        }
+
+        action.performed += OnDebugCameraView;
+        action.Enable();
+        _debugCameraView = action;
+    }
+
+    private void OnDebugCameraView(InputAction.CallbackContext context)
+    {
+        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.DebugToggleCameraView });
     }
 
     private void CreatePlayerActions()
@@ -169,6 +191,14 @@ public sealed class GameInputHelper
             }
         }
 
+        if (_debugCameraView != null)
+        {
+            _debugCameraView.performed -= OnDebugCameraView;
+            _debugCameraView.Disable();
+            _debugCameraView.Dispose();
+        }
+
+        _debugCameraView = null;
         _moves = null;
         _interacts = null;
         _interactCallbacks = null;

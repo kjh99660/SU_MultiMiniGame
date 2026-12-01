@@ -54,12 +54,12 @@ public sealed class GameUnitHelper
         return unit;
     }
 
-    public void Move(int playerIndex, float x, float y, float deltaTime)
+    public void Move(int playerIndex, float x, float y, bool onGround, float deltaTime)
     {
         PlayerUnit unit = Get(playerIndex);
         if (unit == null) return;
 
-        unit.Move(x, y, deltaTime);
+        unit.Move(x, y, onGround, deltaTime);
     }
 
     public void Interact(int playerIndex)

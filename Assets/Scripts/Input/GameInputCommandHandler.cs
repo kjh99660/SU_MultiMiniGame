@@ -3,12 +3,14 @@ public sealed class GameInputCommandHandler
     private GameFlowSystem _flow;
     private GameUISystem _ui;
     private GameUnitSystem _units;
+    private GameCameraSystem _camera;
 
     public void Initialize()
     {
         _flow = Main.Instance.Flow;
         _ui = Main.Instance.UI;
         _units = Main.Instance.Units;
+        _camera = Main.Instance.Camera;
     }
 
     public bool CanUseGameplay()
@@ -30,6 +32,10 @@ public sealed class GameInputCommandHandler
 
             case GameInputCommandType.DismissPopUp:
                 _ui.ShowPopUp(null);
+                break;
+
+            case GameInputCommandType.DebugToggleCameraView:
+                _camera.ToggleView();
                 break;
         }
     }
