@@ -24,10 +24,10 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 - 엔진: Unity `6000.3.26f1` (`ProjectSettings/ProjectVersion.txt`)
 - 렌더 파이프라인: URP `17.3.0`
-- 입력: Input System `1.20.0`. `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨
+- 입력: Input System `1.20.0`. 플레이어 이동과 상호작용은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + Q, 2P 방향키 + Enter). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
 - 테스트: Unity Test Framework `1.6.0` 설치됨, 테스트 코드는 아직 없음
-- 씬: `Assets/Scenes/SampleScene.unity` 하나 (템플릿 기본 씬). `Main`은 아직 씬에 배치되지 않음
-- 게임 코드: `Assets/Scripts`에 핵심 루프 골격만 있음. 게임 규칙과 미니게임은 아직 없음. `Assets/TutorialInfo`는 템플릿 부속물
+- 씬: `Assets/Scenes/SampleScene.unity` 하나 (템플릿 기본 씬). `Main`은 `MainFlow` 오브젝트에 배치됨
+- 게임 코드: `Assets/Scripts`에 핵심 루프 골격과 더미 플레이어 유닛 두 개가 있음. 게임 규칙, 미니게임, 상호작용 동작은 아직 없음. `Assets/TutorialInfo`는 템플릿 부속물
 
 어셈블리 정의와 네임스페이스는 쓰지 않습니다 (전부 `Assembly-CSharp`, 전역 네임스페이스).
 새 구조를 도입할 때는 이 파일의 이 절을 함께 갱신합니다.
@@ -39,17 +39,21 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 계층 | 위치 | 규칙 |
 | --- | --- | --- |
 | Main | `Assets/Scripts/Main.cs` | 시스템 생성, 초기화 순서, 프레임 호출 순서, 씬 연결, 정리 순서를 이 파일에서 직접 관리 |
-| System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
-| Helper | `GameInputHelper`, `GameUIHelper` | Unity 의존 코드. 시스템이 내부에서 직접 생성 |
+| System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
+| Helper | `GameInputHelper`, `GameUnitHelper`, `GameUIHelper` | Unity 의존 코드. 시스템이 내부에서 직접 생성 |
 
-- 초기화 순서는 `Data → Flow → Scene → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → UI.Tick`입니다.
+- 초기화 순서는 `Data → Flow → Scene → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick → UI.Tick`입니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 이벤트 버스는 만들지 않습니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
 - 왼쪽 고정 UI는 `SidePanelView`와 `SidePanelPresenter`이고, 프리팹은 `Assets/Resources/UI/SidePanel.prefab`입니다. `GameUIHelper`가 `Resources.Load`로 불러 UI 루트에 붙입니다. 현재는 자리 표시용 패널만 있습니다.
 - 오른쪽 메인 영역에 미니게임을 비추는 카메라 설정은 아직 없습니다.
-- 네트워크 시스템은 로컬 프로토타입 범위 밖이라 없습니다. 이동 값은 `Main.Instance.Input.Move`에서 읽습니다. `Flow.BeginGameplay()`와 `EndGameplay()`를 호출하는 주체와 상호작용 명령은 아직 없습니다.
+- 네트워크 시스템은 로컬 프로토타입 범위 밖이라 없습니다.
+- 플레이어 입력은 플레이어 번호(0 = 1P, 1 = 2P)로 구분합니다. 이동 값은 `Main.Instance.Input.GetMove(playerIndex)`에서 읽고, 상호작용은 `Interact` Command로 들어와 Handler가 `Units.Interact(playerIndex)`를 호출합니다.
+- 키를 바꿀 때는 `GameInputBindings.cs`만 고칩니다. 다른 곳에 키 경로를 쓰지 않습니다.
+- 플레이어 프리팹은 `Assets/Resources/Prefabs/Player1`, `Player2`이고 루트에 `PlayerUnit`이 있습니다. `GameUnitHelper`가 `Resources.Load`로 불러 활성 씬에 배치하며, 배치 위치는 프리팹의 Transform 위치입니다. 상호작용 동작(`PlayerUnit.Interact`)은 비어 있습니다.
+- 프로토타입용으로 `Main`이 씬을 바인딩한 직후 플레이어를 배치하고 `Flow.BeginGameplay()`를 호출합니다. `EndGameplay()`를 호출하는 주체는 아직 없습니다.
 
 코드 규칙은 다음과 같습니다.
 

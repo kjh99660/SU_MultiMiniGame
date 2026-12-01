@@ -4,6 +4,7 @@ using System.Collections.Generic;
 public enum GameInputCommandType
 {
     Move,
+    Interact,
     Menu,
     DismissPopUp
 }
@@ -17,6 +18,8 @@ public struct MovementInput
 public struct GameInputCommand
 {
     public GameInputCommandType Type;
+    // Move와 Interact에서만 쓴다. 0 = 1P, 1 = 2P
+    public int PlayerIndex;
     public MovementInput Movement;
 }
 
@@ -29,17 +32,25 @@ public sealed class GameInputSystem : ICommandQueue
 {
     public bool IsInitialized;
     public GameInputHelper Source;
-    public MovementInput Move;
+    // 플레이어 번호별 이동 값. 게임플레이 중이 아니면 0
+    public MovementInput[] Moves;
     public bool MenuRequested;
 
     private readonly Queue<GameInputCommand> _commands = new Queue<GameInputCommand>();
     private GameInputCommandHandler _handler;
-    private MovementInput _latestMove;
-    private bool _moveQueued;
+    private MovementInput[] _latestMoves;
+    private bool[] _moveQueued;
+
+    public int PlayerCount => Moves == null ? 0 : Moves.Length;
 
     public void Initialize()
     {
         if (IsInitialized) return;
+
+        int count = GameInputBindings.PlayerCount;
+        Moves = new MovementInput[count];
+        _latestMoves = new MovementInput[count];
+        _moveQueued = new bool[count];
 
         _handler = new GameInputCommandHandler();
         _handler.Initialize();
@@ -48,6 +59,18 @@ public sealed class GameInputSystem : ICommandQueue
         Source.Initialize(this);
 
         IsInitialized = true;
+    }
+
+    public MovementInput GetMove(int playerIndex)
+    {
+        if (!IsValidPlayer(playerIndex)) return default;
+
+        return Moves[playerIndex];
+    }
+
+    private bool IsValidPlayer(int playerIndex)
+    {
+        return Moves != null && playerIndex >= 0 && playerIndex < Moves.Length;
     }
 
     public void Tick()
@@ -62,6 +85,9 @@ public sealed class GameInputSystem : ICommandQueue
     {
         if (_handler == null) return;
 
+        bool isGameplay = command.Type == GameInputCommandType.Move || command.Type == GameInputCommandType.Interact;
+        if (isGameplay && !IsValidPlayer(command.PlayerIndex)) return;
+
         if (command.Type == GameInputCommandType.Move)
         {
             float x = command.Movement.X;
@@ -75,12 +101,13 @@ public sealed class GameInputSystem : ICommandQueue
                 y /= length;
             }
 
-            _latestMove.X = x;
-            _latestMove.Y = y;
+            int player = command.PlayerIndex;
+            _latestMoves[player].X = x;
+            _latestMoves[player].Y = y;
 
-            // Move는 큐에 한 개만 유지한다.
-            if (_moveQueued) return;
-            _moveQueued = true;
+            // Move는 플레이어마다 큐에 한 개만 유지한다.
+            if (_moveQueued[player]) return;
+            _moveQueued[player] = true;
         }
 
         _commands.Enqueue(command);
@@ -97,17 +124,30 @@ public sealed class GameInputSystem : ICommandQueue
             switch (command.Type)
             {
                 case GameInputCommandType.Move:
-                    _moveQueued = false;
-                    Move = _handler.CanUseGameplay() ? _latestMove : default;
+                    int player = command.PlayerIndex;
+                    _moveQueued[player] = false;
+                    Moves[player] = _handler.CanUseGameplay() ? _latestMoves[player] : default;
                     continue;
 
                 case GameInputCommandType.Menu:
                     MenuRequested = true;
-                    Move = default;
+                    ResetMoves();
                     break;
             }
 
             _handler.Execute(command);
+        }
+    }
+
+    private void ResetMoves()
+    {
+        if (Moves == null) return;
+
+        for (int i = 0; i < Moves.Length; i++)
+        {
+            _moveQueued[i] = false;
+            _latestMoves[i] = default;
+            Moves[i] = default;
         }
     }
 
@@ -118,20 +158,19 @@ public sealed class GameInputSystem : ICommandQueue
         for (int i = 0; i < count; i++)
         {
             GameInputCommand command = _commands.Dequeue();
-            if (command.Type != GameInputCommandType.Move) _commands.Enqueue(command);
+            if (command.Type == GameInputCommandType.Move) continue;
+            if (command.Type == GameInputCommandType.Interact) continue;
+
+            _commands.Enqueue(command);
         }
 
-        _moveQueued = false;
-        _latestMove = default;
-        Move = default;
+        ResetMoves();
     }
 
     public void Clear()
     {
         _commands.Clear();
-        _moveQueued = false;
-        _latestMove = default;
-        Move = default;
+        ResetMoves();
         MenuRequested = false;
     }
 

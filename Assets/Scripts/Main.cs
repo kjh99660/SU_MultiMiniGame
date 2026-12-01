@@ -10,6 +10,7 @@ public sealed class Main : MonoBehaviour
     public GameDataSystem Data;
     public GameFlowSystem Flow;
     private GameSceneSystem _scene;
+    public GameUnitSystem Units;
     public GameInputSystem Input;
     public GameUISystem UI;
     public bool IsInitialized;
@@ -40,15 +41,17 @@ public sealed class Main : MonoBehaviour
         Data = new GameDataSystem();
         Flow = new GameFlowSystem();
         _scene = new GameSceneSystem();
+        Units = new GameUnitSystem();
         Input = new GameInputSystem();
         UI = new GameUISystem();
 
         try
         {
-            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow와 UI를 잡으므로 이 순서를 지킨다.
+            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow, UI, Units를 잡으므로 이 순서를 지킨다.
             Data.Initialize();
             Flow.Initialize();
             _scene.Initialize();
+            Units.Initialize();
             UI.Initialize();
             Input.Initialize();
 
@@ -58,6 +61,8 @@ public sealed class Main : MonoBehaviour
             BindActiveScene(SceneManager.GetActiveScene());
             Flow.CompleteInitialization();
             IsInitialized = true;
+
+            StartPrototypeGameplay();
         }
         catch (Exception exception)
         {
@@ -73,17 +78,20 @@ public sealed class Main : MonoBehaviour
 
         Input.Tick();
         Flow.Tick(Time.deltaTime);
+        Units.Tick(Time.deltaTime);
         UI.Tick();
     }
 
     private void OnActiveSceneChanged(Scene previous, Scene next)
     {
         BindActiveScene(next);
+        StartPrototypeGameplay();
     }
 
     private void BindActiveScene(Scene next)
     {
         Input.Clear();
+        Units.DespawnPlayers();
         UI.UnbindScene();
         Flow.BeginSceneChange();
 
@@ -99,11 +107,21 @@ public sealed class Main : MonoBehaviour
         Flow.CompleteSceneChange();
     }
 
+    // 프로토타입용: 씬이 준비되면 플레이어 두 명을 배치하고 바로 게임플레이를 시작한다.
+    private void StartPrototypeGameplay()
+    {
+        if (!IsInitialized || _scene.Handle == 0) return;
+        if (!Units.SpawnPlayers()) return;
+
+        Flow.BeginGameplay();
+    }
+
     private void OnSceneUnloaded(Scene scene)
     {
         if (_scene.Handle == 0 || scene.handle != _scene.Handle) return;
 
         Input.Clear();
+        Units.DespawnPlayers();
         _scene.Unbind();
         Flow.BeginSceneChange();
     }
@@ -115,6 +133,7 @@ public sealed class Main : MonoBehaviour
 
         Input.Clear();
         UI.UnbindScene();
+        Units.DespawnPlayers();
         _scene.Unbind();
         Flow.BeginSceneChange();
     }
@@ -134,6 +153,7 @@ public sealed class Main : MonoBehaviour
         // 초기화의 역순
         Input?.Shutdown();
         UI?.Shutdown();
+        Units?.Shutdown();
         _scene?.Shutdown();
         Flow?.Shutdown();
         Data?.Shutdown();

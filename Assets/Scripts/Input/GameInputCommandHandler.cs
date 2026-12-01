@@ -2,11 +2,13 @@ public sealed class GameInputCommandHandler
 {
     private GameFlowSystem _flow;
     private GameUISystem _ui;
+    private GameUnitSystem _units;
 
     public void Initialize()
     {
         _flow = Main.Instance.Flow;
         _ui = Main.Instance.UI;
+        _units = Main.Instance.Units;
     }
 
     public bool CanUseGameplay()
@@ -18,6 +20,10 @@ public sealed class GameInputCommandHandler
     {
         switch (command.Type)
         {
+            case GameInputCommandType.Interact:
+                if (CanUseGameplay()) _units.Interact(command.PlayerIndex);
+                break;
+
             case GameInputCommandType.Menu:
                 _ui.ToggleMenu();
                 break;

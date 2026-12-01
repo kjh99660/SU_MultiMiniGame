@@ -1,22 +1,90 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Input System 의존 코드. 프로젝트 전역 액션(InputSystem_Actions)의 Player 맵을 읽어 Command로 바꾼다.
+// Input System 의존 코드.
+// 플레이어 이동과 상호작용은 GameInputBindings의 경로로 코드에서 액션을 만든다.
+// 메뉴는 프로젝트 전역 액션(InputSystem_Actions)의 Player 맵에서 읽는다.
 public sealed class GameInputHelper
 {
     private const string ActionMapName = "Player";
-    private const string MoveActionName = "Move";
     private const string MenuActionName = "Menu";
 
     private ICommandQueue _queue;
     private InputActionAsset _asset;
-    private InputAction _move;
     private InputAction _menu;
+    private InputAction[] _moves;
+    private InputAction[] _interacts;
+    private Action<InputAction.CallbackContext>[] _interactCallbacks;
 
     public void Initialize(ICommandQueue queue)
     {
         _queue = queue;
 
+        CreatePlayerActions();
+        CreateMenuAction();
+    }
+
+    private void CreatePlayerActions()
+    {
+        int count = GameInputBindings.PlayerCount;
+        _moves = new InputAction[count];
+        _interacts = new InputAction[count];
+        _interactCallbacks = new Action<InputAction.CallbackContext>[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            PlayerInputBinding binding = GameInputBindings.Players[i];
+            if (binding == null) continue;
+
+            string prefix = "P" + (i + 1);
+
+            InputAction move = new InputAction(prefix + "Move", InputActionType.Value, expectedControlType: "Vector2");
+            InputActionSetupExtensions.CompositeSyntax composite = move.AddCompositeBinding("2DVector");
+            AddCompositeParts(composite, "Up", binding.Up);
+            AddCompositeParts(composite, "Down", binding.Down);
+            AddCompositeParts(composite, "Left", binding.Left);
+            AddCompositeParts(composite, "Right", binding.Right);
+
+            InputAction interact = new InputAction(prefix + "Interact", InputActionType.Button);
+            AddBindings(interact, binding.Interact);
+
+            int playerIndex = i;
+            _interactCallbacks[i] = context => OnInteract(playerIndex);
+            interact.performed += _interactCallbacks[i];
+
+            move.Enable();
+            interact.Enable();
+
+            _moves[i] = move;
+            _interacts[i] = interact;
+        }
+    }
+
+    private static void AddCompositeParts(InputActionSetupExtensions.CompositeSyntax composite, string part, string[] paths)
+    {
+        if (paths == null) return;
+
+        for (int i = 0; i < paths.Length; i++)
+        {
+            if (string.IsNullOrEmpty(paths[i])) continue;
+            composite.With(part, paths[i]);
+        }
+    }
+
+    private static void AddBindings(InputAction action, string[] paths)
+    {
+        if (paths == null) return;
+
+        for (int i = 0; i < paths.Length; i++)
+        {
+            if (string.IsNullOrEmpty(paths[i])) continue;
+            action.AddBinding(paths[i]);
+        }
+    }
+
+    private void CreateMenuAction()
+    {
         if (InputSystem.actions == null)
         {
             Debug.LogError("프로젝트 전역 Input Actions 에셋이 설정되어 있지 않습니다.");
@@ -24,7 +92,7 @@ public sealed class GameInputHelper
         }
 
         // 전역 에셋의 활성 상태에 영향을 주지 않도록 사본을 쓴다.
-        _asset = Object.Instantiate(InputSystem.actions);
+        _asset = UnityEngine.Object.Instantiate(InputSystem.actions);
 
         InputActionMap map = _asset.FindActionMap(ActionMapName);
         if (map == null)
@@ -33,13 +101,11 @@ public sealed class GameInputHelper
             return;
         }
 
-        _move = map.FindAction(MoveActionName);
         _menu = map.FindAction(MenuActionName);
+        if (_menu == null) return;
 
-        if (_menu != null) _menu.performed += OnMenu;
-
-        _move?.Enable();
-        _menu?.Enable();
+        _menu.performed += OnMenu;
+        _menu.Enable();
     }
 
     public void Read(GameInputSystem input)
@@ -50,33 +116,73 @@ public sealed class GameInputHelper
             return;
         }
 
-        if (_move == null) return;
+        if (_moves == null) return;
 
-        Vector2 value = _move.ReadValue<Vector2>();
-        input.Enqueue(new GameInputCommand
+        for (int i = 0; i < _moves.Length; i++)
         {
-            Type = GameInputCommandType.Move,
-            Movement = new MovementInput { X = value.x, Y = value.y }
+            if (_moves[i] == null) continue;
+
+            Vector2 value = _moves[i].ReadValue<Vector2>();
+            input.Enqueue(new GameInputCommand
+            {
+                Type = GameInputCommandType.Move,
+                PlayerIndex = i,
+                Movement = new MovementInput { X = value.x, Y = value.y }
+            });
+        }
+    }
+
+    private void OnInteract(int playerIndex)
+    {
+        if (_queue == null || !Application.isFocused) return;
+
+        _queue.Enqueue(new GameInputCommand
+        {
+            Type = GameInputCommandType.Interact,
+            PlayerIndex = playerIndex
         });
     }
 
     private void OnMenu(InputAction.CallbackContext context)
     {
-        _queue.Enqueue(new GameInputCommand { Type = GameInputCommandType.Menu });
+        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.Menu });
     }
 
     public void Shutdown()
     {
-        if (_menu != null) _menu.performed -= OnMenu;
+        if (_moves != null)
+        {
+            for (int i = 0; i < _moves.Length; i++)
+            {
+                if (_interacts[i] != null)
+                {
+                    _interacts[i].performed -= _interactCallbacks[i];
+                    _interacts[i].Disable();
+                    _interacts[i].Dispose();
+                }
 
-        _move?.Disable();
-        _menu?.Disable();
+                if (_moves[i] != null)
+                {
+                    _moves[i].Disable();
+                    _moves[i].Dispose();
+                }
+            }
+        }
 
-        _move = null;
+        _moves = null;
+        _interacts = null;
+        _interactCallbacks = null;
+
+        if (_menu != null)
+        {
+            _menu.performed -= OnMenu;
+            _menu.Disable();
+        }
+
         _menu = null;
         _queue = null;
 
-        if (_asset != null) Object.Destroy(_asset);
+        if (_asset != null) UnityEngine.Object.Destroy(_asset);
         _asset = null;
     }
 }
