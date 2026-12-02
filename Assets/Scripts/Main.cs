@@ -49,7 +49,7 @@ public sealed class Main : MonoBehaviour
 
         try
         {
-            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow, UI, Units, Camera를 잡으므로 이 순서를 지킨다.
+            // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow와 UI를 잡으므로 이 순서를 지킨다.
             Data.Initialize();
             Flow.Initialize();
             _scene.Initialize();
@@ -80,8 +80,8 @@ public sealed class Main : MonoBehaviour
         if (!IsInitialized) return;
 
         Input.Tick();
+        // 런, 마녀의 집, 컷씬, 흐름 이벤트 처리, 유닛 이동은 Flow.Tick 안에서 이 순서로 진행된다.
         Flow.Tick(Time.deltaTime);
-        Units.Tick(Time.deltaTime);
         UI.Tick();
     }
 
@@ -94,7 +94,7 @@ public sealed class Main : MonoBehaviour
     private void BindActiveScene(Scene next)
     {
         Input.Clear();
-        Units.DespawnPlayers();
+        Flow.StopRun();
         UI.UnbindScene();
         Flow.BeginSceneChange();
 
@@ -112,13 +112,12 @@ public sealed class Main : MonoBehaviour
         Flow.CompleteSceneChange();
     }
 
-    // 프로토타입용: 씬이 준비되면 플레이어 두 명을 배치하고 바로 게임플레이를 시작한다.
+    // 씬이 준비되면 런을 처음부터 시작한다.
     private void StartPrototypeGameplay()
     {
         if (!IsInitialized || _scene.Handle == 0) return;
-        if (!Units.SpawnPlayers()) return;
 
-        Flow.BeginGameplay();
+        Flow.StartRun();
     }
 
     private void OnSceneUnloaded(Scene scene)
@@ -126,7 +125,7 @@ public sealed class Main : MonoBehaviour
         if (_scene.Handle == 0 || scene.handle != _scene.Handle) return;
 
         Input.Clear();
-        Units.DespawnPlayers();
+        Flow.StopRun();
         Camera.UnbindScene();
         _scene.Unbind();
         Flow.BeginSceneChange();
@@ -139,7 +138,7 @@ public sealed class Main : MonoBehaviour
 
         Input.Clear();
         UI.UnbindScene();
-        Units.DespawnPlayers();
+        Flow.StopRun();
         Camera.UnbindScene();
         _scene.Unbind();
         Flow.BeginSceneChange();

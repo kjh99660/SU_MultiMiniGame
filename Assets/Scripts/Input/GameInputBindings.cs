@@ -36,8 +36,9 @@ public static class GameInputBindings
         }
     };
 
-    // 개발용. 카메라 환경(2D, 3D 탑뷰)을 번갈아 바꾼다. 필요 없으면 빈 배열로 둔다.
-    public static readonly string[] DebugToggleCameraView = { "<Keyboard>/f1" };
+    // 개발용. 입력을 받는 미니게임을 강제로 성공 또는 패배시킨다. 필요 없으면 빈 배열로 둔다.
+    public static readonly string[] DebugMinigameSuccess = { "<Keyboard>/f2" };
+    public static readonly string[] DebugMinigameFailure = { "<Keyboard>/f3" };
 
     public static int PlayerCount => Players.Length;
 }

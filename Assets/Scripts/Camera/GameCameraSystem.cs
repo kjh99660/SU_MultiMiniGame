@@ -1,4 +1,4 @@
-// 카메라 환경 종류. 미니게임이 시작할 때 자기에게 맞는 환경을 고른다.
+// 카메라 환경 종류. 미니게임 프리팹(MinigameStage.View)이 자기 환경을 정한다.
 public enum CameraViewType
 {
     // 정면 직교 카메라. 유닛이 2D처럼 보이고 화면 평면(XY)에서 움직인다.
@@ -7,15 +7,26 @@ public enum CameraViewType
     TiltedTop3D
 }
 
-// 현재 카메라 환경을 관리한다. 환경별 값은 Resources/Camera/GameCameraSettings 에셋에 있다.
+public enum CameraBackground
+{
+    Normal,
+    // 마녀가 가리키지 않는 칸
+    Dim,
+    // 마녀가 가리키는 칸
+    Highlight
+}
+
+// 화면 배치를 관리한다. 일반 진행은 전체 화면 한 칸, 마녀의 집은 가로 3분할.
+// 칸마다 그 미니게임의 카메라 환경과 위치를 쓴다. 환경별 값은 Resources/Camera/GameCameraSettings 에셋에 있다.
 public sealed class GameCameraSystem
 {
     public bool IsInitialized;
-    public CameraViewType View;
     public GameCameraHelper Rig;
+    public int SlotCount;
 
-    // 유닛 이동 평면. 3D 탑뷰에서는 바닥(XZ), 2D에서는 화면 평면(XY)
-    public bool MovesOnGround => View == CameraViewType.TiltedTop3D;
+    private readonly CameraViewType[] _views = new CameraViewType[GameCameraHelper.MaxSlots];
+    private readonly WorldPosition[] _origins = new WorldPosition[GameCameraHelper.MaxSlots];
+    private int _highlight = -1;
 
     public void Initialize()
     {
@@ -23,32 +34,58 @@ public sealed class GameCameraSystem
 
         Rig = new GameCameraHelper();
         Rig.Initialize();
-        View = Rig.DefaultView;
         IsInitialized = true;
     }
 
-    // 미니게임이 시작할 때 호출해 카메라 환경을 바꾼다.
-    public void SetView(CameraViewType view)
+    // 미니게임 하나를 전체 화면으로 비춘다.
+    public void ShowSingle(CameraViewType view, WorldPosition origin)
     {
         if (!IsInitialized) return;
 
-        View = view;
-        Rig.Apply(view);
+        SlotCount = 1;
+        _views[0] = view;
+        _origins[0] = origin;
+        _highlight = -1;
+        ApplyAll();
     }
 
-    // 개발용. 두 환경을 번갈아 적용한다.
-    public void ToggleView()
+    // 여러 미니게임을 가로로 나눠 비춘다.
+    public void ShowSplit(CameraViewType[] views, WorldPosition[] origins)
     {
-        SetView(View == CameraViewType.Side2D ? CameraViewType.TiltedTop3D : CameraViewType.Side2D);
+        if (!IsInitialized || views == null || origins == null) return;
+
+        int count = views.Length < origins.Length ? views.Length : origins.Length;
+        SlotCount = count < GameCameraHelper.MaxSlots ? count : GameCameraHelper.MaxSlots;
+        for (int i = 0; i < SlotCount; i++)
+        {
+            _views[i] = views[i];
+            _origins[i] = origins[i];
+        }
+
+        _highlight = -1;
+        ApplyAll();
     }
 
-    // 씬이 바뀌어도 현재 환경을 유지한다.
+    // 분할 화면에서 마녀가 가리키는 칸을 강조한다. -1이면 강조하지 않는다.
+    public void Highlight(int slot)
+    {
+        if (!IsInitialized) return;
+
+        _highlight = slot;
+        ApplyBackgrounds();
+    }
+
+    public CameraViewType GetView(int slot)
+    {
+        return slot >= 0 && slot < SlotCount ? _views[slot] : CameraViewType.Side2D;
+    }
+
     public void BindScene()
     {
         if (!IsInitialized) return;
 
         Rig.Bind();
-        Rig.Apply(View);
+        ApplyAll();
     }
 
     public void UnbindScene()
@@ -58,12 +95,38 @@ public sealed class GameCameraSystem
         Rig.Unbind();
     }
 
+    private void ApplyAll()
+    {
+        if (SlotCount <= 0) return;
+
+        Rig.SetActiveCount(SlotCount);
+        float width = 1f / SlotCount;
+        for (int i = 0; i < SlotCount; i++)
+        {
+            Rig.Apply(i, _views[i], _origins[i], i * width, width);
+        }
+
+        ApplyBackgrounds();
+    }
+
+    private void ApplyBackgrounds()
+    {
+        for (int i = 0; i < SlotCount; i++)
+        {
+            CameraBackground background = CameraBackground.Normal;
+            if (_highlight >= 0) background = i == _highlight ? CameraBackground.Highlight : CameraBackground.Dim;
+
+            Rig.SetBackground(i, background);
+        }
+    }
+
     public void Shutdown()
     {
         if (!IsInitialized) return;
 
         Rig.Shutdown();
         Rig = null;
+        SlotCount = 0;
         IsInitialized = false;
     }
 }

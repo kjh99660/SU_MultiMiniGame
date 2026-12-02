@@ -12,13 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f383b0b3d472455296d4490779cf7c07, type: 3}
   m_Name: GameCameraSettings
   m_EditorClassIdentifier: Assembly-CSharp::GameCameraSettings
-  DefaultView: 0
-  MainViewport:
-    serializedVersion: 2
-    x: 0.25
-    y: 0
-    width: 0.75
-    height: 1
   Side2D:
     Orthographic: 1
     Target: {x: 0, y: 0, z: 0}
@@ -35,3 +28,6 @@ MonoBehaviour:
     Distance: 14
     FieldOfView: 40
     OrthographicSize: 5
+  NormalBackground: {r: 0.19, g: 0.2, b: 0.24, a: 1}
+  DimBackground: {r: 0.07, g: 0.07, b: 0.09, a: 1}
+  HighlightBackground: {r: 0.36, g: 0.2, b: 0.45, a: 1}

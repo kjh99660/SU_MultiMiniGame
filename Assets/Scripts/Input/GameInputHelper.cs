@@ -13,7 +13,8 @@ public sealed class GameInputHelper
     private ICommandQueue _queue;
     private InputActionAsset _asset;
     private InputAction _menu;
-    private InputAction _debugCameraView;
+    private InputAction _debugSuccess;
+    private InputAction _debugFailure;
     private InputAction[] _moves;
     private InputAction[] _interacts;
     private Action<InputAction.CallbackContext>[] _interactCallbacks;
@@ -29,22 +30,43 @@ public sealed class GameInputHelper
 
     private void CreateDebugActions()
     {
-        InputAction action = new InputAction("DebugToggleCameraView", InputActionType.Button);
-        AddBindings(action, GameInputBindings.DebugToggleCameraView);
+        _debugSuccess = CreateButton("DebugMinigameSuccess", GameInputBindings.DebugMinigameSuccess, OnDebugSuccess);
+        _debugFailure = CreateButton("DebugMinigameFailure", GameInputBindings.DebugMinigameFailure, OnDebugFailure);
+    }
+
+    // 바인딩이 하나도 없으면 null
+    private static InputAction CreateButton(string name, string[] paths, Action<InputAction.CallbackContext> onPerformed)
+    {
+        InputAction action = new InputAction(name, InputActionType.Button);
+        AddBindings(action, paths);
         if (action.bindings.Count == 0)
         {
             action.Dispose();
-            return;
+            return null;
         }
 
-        action.performed += OnDebugCameraView;
+        action.performed += onPerformed;
         action.Enable();
-        _debugCameraView = action;
+        return action;
     }
 
-    private void OnDebugCameraView(InputAction.CallbackContext context)
+    private static void DisposeButton(InputAction action, Action<InputAction.CallbackContext> onPerformed)
     {
-        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.DebugToggleCameraView });
+        if (action == null) return;
+
+        action.performed -= onPerformed;
+        action.Disable();
+        action.Dispose();
+    }
+
+    private void OnDebugSuccess(InputAction.CallbackContext context)
+    {
+        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.DebugMinigameSuccess });
+    }
+
+    private void OnDebugFailure(InputAction.CallbackContext context)
+    {
+        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.DebugMinigameFailure });
     }
 
     private void CreatePlayerActions()
@@ -191,14 +213,10 @@ public sealed class GameInputHelper
             }
         }
 
-        if (_debugCameraView != null)
-        {
-            _debugCameraView.performed -= OnDebugCameraView;
-            _debugCameraView.Disable();
-            _debugCameraView.Dispose();
-        }
-
-        _debugCameraView = null;
+        DisposeButton(_debugSuccess, OnDebugSuccess);
+        DisposeButton(_debugFailure, OnDebugFailure);
+        _debugSuccess = null;
+        _debugFailure = null;
         _moves = null;
         _interacts = null;
         _interactCallbacks = null;

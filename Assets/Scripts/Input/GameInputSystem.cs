@@ -8,7 +8,8 @@ public enum GameInputCommandType
     Menu,
     DismissPopUp,
     // 개발용
-    DebugToggleCameraView
+    DebugMinigameSuccess,
+    DebugMinigameFailure
 }
 
 public struct MovementInput

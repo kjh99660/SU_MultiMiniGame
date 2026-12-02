@@ -11,10 +11,23 @@ public sealed class PlayerUnit : MonoBehaviour
 
     public int PlayerIndex;
 
+    private MeshFilter _meshFilter;
+    private MeshRenderer _renderer;
+    private Mesh _originalMesh;
+    private Material[] _originalMaterials;
+    private Vector3 _originalScale;
+
     public void Initialize(int playerIndex)
     {
         PlayerIndex = playerIndex;
-        ApplyColor();
+
+        _meshFilter = GetComponent<MeshFilter>();
+        _renderer = GetComponent<MeshRenderer>();
+        _originalMesh = _meshFilter != null ? _meshFilter.sharedMesh : null;
+        _originalMaterials = _renderer != null ? _renderer.sharedMaterials : null;
+        _originalScale = transform.localScale;
+
+        SetColor(BodyColor);
     }
 
     // onGround면 바닥 평면(XZ), 아니면 화면 평면(XY)에서 움직인다. 입력의 위쪽이 +Y 또는 +Z다.
@@ -30,15 +43,34 @@ public sealed class PlayerUnit : MonoBehaviour
         Debug.Log(name + " 상호작용", this);
     }
 
-    // 공유 머티리얼을 건드리지 않도록 프로퍼티 블록으로 색을 바꾼다.
-    private void ApplyColor()
+    // 외형만 프랍으로 바꾼다. 이동과 상호작용은 그대로다.
+    public void ApplyProp(PropObject prop)
     {
-        Renderer body = GetComponentInChildren<Renderer>();
-        if (body == null) return;
+        MeshFilter propMesh = prop.GetComponent<MeshFilter>();
+        MeshRenderer propRenderer = prop.GetComponent<MeshRenderer>();
+
+        if (_meshFilter != null && propMesh != null) _meshFilter.sharedMesh = propMesh.sharedMesh;
+        if (_renderer != null && propRenderer != null) _renderer.sharedMaterials = propRenderer.sharedMaterials;
+        transform.localScale = prop.transform.localScale;
+        SetColor(prop.Tint);
+    }
+
+    public void ResetBody()
+    {
+        if (_meshFilter != null) _meshFilter.sharedMesh = _originalMesh;
+        if (_renderer != null && _originalMaterials != null) _renderer.sharedMaterials = _originalMaterials;
+        transform.localScale = _originalScale;
+        SetColor(BodyColor);
+    }
+
+    // 공유 머티리얼을 건드리지 않도록 프로퍼티 블록으로 색을 바꾼다.
+    private void SetColor(Color color)
+    {
+        if (_renderer == null) return;
 
         MaterialPropertyBlock block = new MaterialPropertyBlock();
-        body.GetPropertyBlock(block);
-        block.SetColor(BaseColorId, BodyColor);
-        body.SetPropertyBlock(block);
+        _renderer.GetPropertyBlock(block);
+        block.SetColor(BaseColorId, color);
+        _renderer.SetPropertyBlock(block);
     }
 }

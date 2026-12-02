@@ -6,7 +6,7 @@ using UnityEngine;
 public sealed class CameraViewSettings
 {
     public bool Orthographic;
-    // 카메라가 바라보는 지점
+    // 미니게임 기준점에서 카메라가 바라보는 지점까지의 상대 위치
     public Vector3 Target;
     // 아래로 기울인 각도. 0이면 정면, 90이면 수직 탑뷰
     public float Pitch;
@@ -23,11 +23,6 @@ public sealed class CameraViewSettings
 [CreateAssetMenu(fileName = "GameCameraSettings", menuName = "Game/Camera Settings")]
 public sealed class GameCameraSettings : ScriptableObject
 {
-    public CameraViewType DefaultView = CameraViewType.Side2D;
-
-    // 사이드 패널을 뺀 메인 영역의 화면 비율. 사이드 패널 폭과 맞춘다.
-    public Rect MainViewport = new Rect(0.25f, 0f, 0.75f, 1f);
-
     public CameraViewSettings Side2D = new CameraViewSettings
     {
         Orthographic = true,
@@ -42,6 +37,11 @@ public sealed class GameCameraSettings : ScriptableObject
         Distance = 14f,
         FieldOfView = 40f
     };
+
+    // 배경색. 마녀의 집에서는 가리키는 칸을 Highlight, 나머지를 Dim으로 칠한다.
+    public Color NormalBackground = new Color(0.19f, 0.2f, 0.24f, 1f);
+    public Color DimBackground = new Color(0.07f, 0.07f, 0.09f, 1f);
+    public Color HighlightBackground = new Color(0.36f, 0.2f, 0.45f, 1f);
 
     public CameraViewSettings Get(CameraViewType view)
     {

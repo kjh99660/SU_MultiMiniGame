@@ -1,16 +1,39 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+
 public enum GamePhase
 {
     Initializing,
     Ready,
     ChangingScene,
+    Transitioning,
     Playing,
     Stopped
 }
 
+// 게임 흐름을 관리한다. 런 진행(RunFlow), 마녀의 집(WitchHouse), 컷씬(TransitionFlow)을 소유하고 Tick에서 구동한다.
+//
+// 흐름 이벤트 큐
+// - 프레임 중에 생긴 일은 IFlowEvent로 만들어 Enqueue로 쌓아 두고, Tick 끝에서 한 번에 처리한다.
+// - 처리 메서드는 모두 FlowEventHandler(EventHandler.cs)에 있고, Initialize 때 리플렉션으로 연결한다.
+// - 이벤트 처리 중에는 새 이벤트를 발행할 수 없다. Enqueue가 거부하고 오류 로그를 남긴다.
+// - 구독형 이벤트 버스가 아니다. 이벤트 하나는 처리 메서드 하나로만 간다.
 public sealed class GameFlowSystem
 {
     public bool IsInitialized;
     public GamePhase Phase = GamePhase.Stopped;
+
+    public RunFlow Run;
+    public WitchHouse Witch;
+    public TransitionFlow Transition;
+    public GameRunHelper Stages;
+    public Random Random;
+
+    private readonly Queue<IFlowEvent> _events = new Queue<IFlowEvent>();
+    private readonly Dictionary<Type, Action<IFlowEvent>> _handlers = new Dictionary<Type, Action<IFlowEvent>>();
+    private FlowEventHandler _eventHandler;
+    private bool _isProcessing;
 
     public bool IsPlaying => IsInitialized && Phase == GamePhase.Playing;
 
@@ -18,8 +41,144 @@ public sealed class GameFlowSystem
     {
         if (IsInitialized) return;
 
+        Random = new Random();
+        Stages = new GameRunHelper();
+        Run = new RunFlow();
+        Witch = new WitchHouse(Random);
+        Transition = new TransitionFlow();
+        Transition.Initialize();
+
+        RegisterHandlers();
+
         Phase = GamePhase.Initializing;
         IsInitialized = true;
+    }
+
+    // FlowEventHandler의 Handle(이벤트) 메서드를 이벤트 타입별로 연결한다.
+    private void RegisterHandlers()
+    {
+        _eventHandler = new FlowEventHandler(this);
+        _handlers.Clear();
+
+        MethodInfo wrap = typeof(GameFlowSystem).GetMethod(nameof(Wrap), BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo[] methods = typeof(FlowEventHandler).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+
+        for (int i = 0; i < methods.Length; i++)
+        {
+            MethodInfo method = methods[i];
+            if (method.Name != "Handle" || method.ReturnType != typeof(void)) continue;
+
+            ParameterInfo[] parameters = method.GetParameters();
+            if (parameters.Length != 1) continue;
+
+            Type eventType = parameters[0].ParameterType;
+            if (eventType.IsInterface || eventType.IsAbstract || !typeof(IFlowEvent).IsAssignableFrom(eventType)) continue;
+
+            if (_handlers.ContainsKey(eventType))
+            {
+                Stages.LogError(eventType.Name + "의 처리 메서드가 두 개 이상입니다.");
+                continue;
+            }
+
+            Delegate handler = Delegate.CreateDelegate(typeof(Action<>).MakeGenericType(eventType), _eventHandler, method);
+            _handlers[eventType] = (Action<IFlowEvent>)wrap.MakeGenericMethod(eventType).Invoke(null, new object[] { handler });
+        }
+
+        // 처리 메서드가 없는 이벤트를 초기화 때 알린다.
+        Type[] types = typeof(GameFlowSystem).Assembly.GetTypes();
+        for (int i = 0; i < types.Length; i++)
+        {
+            Type type = types[i];
+            if (type.IsInterface || type.IsAbstract || !typeof(IFlowEvent).IsAssignableFrom(type)) continue;
+            if (!_handlers.ContainsKey(type)) Stages.LogError(type.Name + "의 처리 메서드가 EventHandler.cs에 없습니다.");
+        }
+    }
+
+    private static Action<IFlowEvent> Wrap<T>(Action<T> handler) where T : IFlowEvent
+    {
+        return flowEvent => handler((T)flowEvent);
+    }
+
+    // 이벤트를 쌓는다. 이벤트 처리 중이면 거부한다.
+    public bool Enqueue(IFlowEvent flowEvent)
+    {
+        if (!IsInitialized || flowEvent == null) return false;
+
+        if (_isProcessing)
+        {
+            Stages.LogError("이벤트 처리 중에는 새 이벤트를 발행할 수 없습니다: " + flowEvent.GetType().Name);
+            return false;
+        }
+
+        _events.Enqueue(flowEvent);
+        return true;
+    }
+
+    // 프레임 순서: 컷씬 → (게임플레이 중이면) 마녀의 집, 미니게임 규칙 → 이벤트 처리 → 유닛 이동
+    public void Tick(float deltaTime)
+    {
+        if (!IsInitialized) return;
+        if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Playing) return;
+
+        Transition.Tick(deltaTime, this);
+
+        if (Phase == GamePhase.Playing && !Main.Instance.UI.IsMenuOpen)
+        {
+            Witch.Tick(deltaTime, Run.ActiveSlot, this);
+            Run.Tick(deltaTime, this);
+        }
+
+        ProcessEvents();
+
+        if (Phase == GamePhase.Playing)
+        {
+            Main.Instance.Units.Tick(Run.ActiveSlot, Run.MovesOnGround(Run.ActiveSlot), deltaTime);
+        }
+    }
+
+    private void ProcessEvents()
+    {
+        _isProcessing = true;
+        try
+        {
+            while (_events.Count > 0)
+            {
+                IFlowEvent flowEvent = _events.Dequeue();
+                if (_handlers.TryGetValue(flowEvent.GetType(), out Action<IFlowEvent> handler))
+                {
+                    handler(flowEvent);
+                }
+                else
+                {
+                    Stages.LogError(flowEvent.GetType().Name + "의 처리 메서드가 없어 버립니다.");
+                }
+            }
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    // 런을 처음부터 시작한다. 다음 Tick에서 처리된다.
+    public void StartRun()
+    {
+        Enqueue(new RunStartRequestedEvent());
+    }
+
+    // 진행 중인 런과 컷씬을 멈추고 생성물을 정리한다. 씬이 바뀔 때 Main이 호출한다.
+    public void StopRun()
+    {
+        if (!IsInitialized) return;
+
+        _events.Clear();
+        Transition.Cancel();
+        Witch.Stop();
+        Main.Instance.Units.DespawnAll();
+        Stages.DespawnAll();
+        Run.Clear();
+
+        if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning) Phase = GamePhase.Ready;
     }
 
     public void CompleteInitialization()
@@ -43,30 +202,18 @@ public sealed class GameFlowSystem
         Phase = GamePhase.Ready;
     }
 
-    public void BeginGameplay()
-    {
-        if (!IsInitialized || Phase != GamePhase.Ready) return;
-
-        Phase = GamePhase.Playing;
-    }
-
-    public void EndGameplay()
-    {
-        if (!IsInitialized || Phase != GamePhase.Playing) return;
-
-        Phase = GamePhase.Ready;
-    }
-
-    public void Tick(float deltaTime)
-    {
-        if (!IsPlaying) return;
-
-        // 로컬 진행 처리 자리
-    }
-
     public void Shutdown()
     {
         if (!IsInitialized) return;
+
+        _events.Clear();
+        _handlers.Clear();
+        _eventHandler = null;
+
+        Witch.Stop();
+        Run.Clear();
+        Stages.DespawnAll();
+        Transition.Shutdown();
 
         Phase = GamePhase.Stopped;
         IsInitialized = false;
