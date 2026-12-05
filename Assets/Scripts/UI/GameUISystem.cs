@@ -4,8 +4,7 @@ using System.Collections.Generic;
 public enum UpdateType
 {
     All,
-    MenuStateChanged,
-    PopUpChanged
+    MenuStateChanged
 }
 
 public interface IPresenter
@@ -24,7 +23,6 @@ public sealed class GameUISystem
 {
     public bool IsInitialized;
     public bool IsMenuOpen;
-    public string PopUpMessage;
     public GameUIHelper Views;
 
     private readonly Dictionary<Type, IPresenter> _presenters = new Dictionary<Type, IPresenter>();
@@ -101,15 +99,6 @@ public sealed class GameUISystem
         UpdateRequestAll(UpdateType.MenuStateChanged);
     }
 
-    // null이나 빈 문자열이면 팝업을 닫는다.
-    public void ShowPopUp(string message)
-    {
-        if (!IsInitialized) return;
-
-        PopUpMessage = message;
-        UpdateRequest<PopUpPresenter>(UpdateType.PopUpChanged);
-    }
-
     public void Shutdown()
     {
         if (!IsInitialized) return;
@@ -122,7 +111,6 @@ public sealed class GameUISystem
         _presenters.Clear();
         IsInitialized = false;
         IsMenuOpen = false;
-        PopUpMessage = null;
 
         Views.Shutdown();
         Views = null;

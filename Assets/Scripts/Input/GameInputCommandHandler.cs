@@ -18,16 +18,8 @@ public sealed class GameInputCommandHandler
     {
         switch (command.Type)
         {
-            case GameInputCommandType.Interact:
-                if (CanUseGameplay()) _flow.Enqueue(new PlayerInteractedEvent { PlayerIndex = command.PlayerIndex });
-                break;
-
             case GameInputCommandType.Menu:
                 _ui.ToggleMenu();
-                break;
-
-            case GameInputCommandType.DismissPopUp:
-                _ui.ShowPopUp(null);
                 break;
 
             case GameInputCommandType.DebugMinigameSuccess:

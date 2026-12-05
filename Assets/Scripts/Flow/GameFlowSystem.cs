@@ -8,11 +8,14 @@ public enum GamePhase
     Ready,
     ChangingScene,
     Transitioning,
+    // 방 사이 연출(강화, 패배 변신, 패배 장면, 승리)
+    Sequence,
     Playing,
     Stopped
 }
 
-// 게임 흐름을 관리한다. 런 진행(RunFlow), 마녀의 집(WitchHouse), 컷씬(TransitionFlow)을 소유하고 Tick에서 구동한다.
+// 게임 흐름을 관리한다. 캠페인 진행(RunFlow), 마녀의 회전 결계(WitchHouse), 아케이드 원정(ArcadeFlow), 컷씬(TransitionFlow), 연출(SequenceFlow)을 소유하고 Tick에서 구동한다.
+// 어느 모드로 진행할지는 RunStartRequestedEvent 처리 때 Main.Mode를 읽어 Mode에 둔다.
 //
 // 흐름 이벤트 큐
 // - 프레임 중에 생긴 일은 IFlowEvent로 만들어 Enqueue로 쌓아 두고, Tick 끝에서 한 번에 처리한다.
@@ -24,9 +27,12 @@ public sealed class GameFlowSystem
     public bool IsInitialized;
     public GamePhase Phase = GamePhase.Stopped;
 
+    public GameMode Mode;
     public RunFlow Run;
     public WitchHouse Witch;
+    public ArcadeFlow Arcade;
     public TransitionFlow Transition;
+    public SequenceFlow Sequence;
     public GameRunHelper Stages;
     public Random Random;
 
@@ -34,6 +40,8 @@ public sealed class GameFlowSystem
     private readonly Dictionary<Type, Action<IFlowEvent>> _handlers = new Dictionary<Type, Action<IFlowEvent>>();
     private FlowEventHandler _eventHandler;
     private bool _isProcessing;
+    private readonly List<RuleMarker> _markers = new List<RuleMarker>();
+    private string _lastHint;
 
     public bool IsPlaying => IsInitialized && Phase == GamePhase.Playing;
 
@@ -45,8 +53,10 @@ public sealed class GameFlowSystem
         Stages = new GameRunHelper();
         Run = new RunFlow();
         Witch = new WitchHouse(Random);
+        Arcade = new ArcadeFlow();
         Transition = new TransitionFlow();
         Transition.Initialize();
+        Sequence = new SequenceFlow();
 
         RegisterHandlers();
 
@@ -114,26 +124,58 @@ public sealed class GameFlowSystem
         return true;
     }
 
-    // 프레임 순서: 컷씬 → (게임플레이 중이면) 마녀의 집, 미니게임 규칙 → 이벤트 처리 → 유닛 이동
+    // 프레임 순서: 컷씬, 연출 → (게임플레이 중이면) 방 또는 마녀의 회전 결계 → 이벤트 처리 → 유닛과 자리 표시 배치
     public void Tick(float deltaTime)
     {
         if (!IsInitialized) return;
-        if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Playing) return;
+        if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Sequence && Phase != GamePhase.Playing) return;
 
         Transition.Tick(deltaTime, this);
+        if (Phase == GamePhase.Sequence) Sequence.Tick(deltaTime, this);
 
         if (Phase == GamePhase.Playing && !Main.Instance.UI.IsMenuOpen)
         {
-            Witch.Tick(deltaTime, Run.ActiveSlot, this);
-            Run.Tick(deltaTime, this);
+            GameInputSystem input = Main.Instance.Input;
+            PlayerInput p1 = input.GetPlayer(0);
+            PlayerInput p2 = input.GetPlayer(1);
+
+            if (Mode == GameMode.Arcade) Arcade.Tick(deltaTime, p1, p2, this);
+            else if (Run.IsBoss) Witch.Tick(deltaTime, Run, p1, p2, Main.Instance.Data.GetFormIds(), this);
+            else Run.TickRoom(deltaTime, this, p1, p2);
         }
 
         ProcessEvents();
+        PlaceActors();
+    }
 
-        if (Phase == GamePhase.Playing)
+    // 규칙이 가진 액터 위치로 유닛을 옮기고, 입력을 받는 칸의 자리 표시를 그린다.
+    private void PlaceActors()
+    {
+        GameUnitSystem units = Main.Instance.Units;
+        for (int slot = 0; slot < Run.SlotCount; slot++)
         {
-            Main.Instance.Units.Tick(Run.ActiveSlot, Run.MovesOnGround(Run.ActiveSlot), deltaTime);
+            IMinigameRule rule = Run.GetRule(slot);
+            WorldPosition origin = Run.GetStage(slot).Origin;
+            for (int i = 0; i < rule.ActorCount; i++)
+            {
+                WorldPosition local = rule.GetActor(i);
+                units.Place(slot, i, new WorldPosition(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z));
+            }
+
+            _markers.Clear();
+            if (slot == Run.ActiveSlot && Phase == GamePhase.Playing) rule.GetMarkers(_markers);
+            Stages.ShowMarkers(slot, origin, _markers);
         }
+
+        IMinigameRule active = Phase == GamePhase.Playing ? Run.GetRule(Run.ActiveSlot) : null;
+        string hint = active?.Hint;
+        if (hint != null && hint != _lastHint)
+        {
+            string time = Mode == GameMode.Arcade ? Arcade.PlayStatus : Run.IsBoss ? Witch.Status(Run) : "남은 " + Run.TimeLeft.ToString("0.0") + "초";
+            Stages.Log(hint + " · " + time);
+        }
+
+        _lastHint = hint;
     }
 
     private void ProcessEvents()
@@ -160,10 +202,10 @@ public sealed class GameFlowSystem
         }
     }
 
-    // 런을 처음부터 시작한다. 다음 Tick에서 처리된다.
+    // 게임(Main.Mode의 모드)을 처음부터 시작한다. 다음 Tick에서 처리된다.
     public void StartRun()
     {
-        Enqueue(new RunStartRequestedEvent());
+        Enqueue(new RunStartRequestedEvent { KeepLosses = false });
     }
 
     // 진행 중인 런과 컷씬을 멈추고 생성물을 정리한다. 씬이 바뀔 때 Main이 호출한다.
@@ -173,12 +215,14 @@ public sealed class GameFlowSystem
 
         _events.Clear();
         Transition.Cancel();
+        Sequence.Stop();
         Witch.Stop();
+        Arcade.Stop();
         Main.Instance.Units.DespawnAll();
         Stages.DespawnAll();
         Run.Clear();
 
-        if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning) Phase = GamePhase.Ready;
+        if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning || Phase == GamePhase.Sequence) Phase = GamePhase.Ready;
     }
 
     public void CompleteInitialization()
@@ -211,6 +255,8 @@ public sealed class GameFlowSystem
         _eventHandler = null;
 
         Witch.Stop();
+        Sequence.Stop();
+        Arcade.Stop();
         Run.Clear();
         Stages.DespawnAll();
         Transition.Shutdown();

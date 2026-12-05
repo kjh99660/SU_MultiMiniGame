@@ -1,61 +1,457 @@
 using System;
 
-// 마녀의 집(보스) 진행. GameFlowSystem이 소유한다.
-// 제한시간을 세고, 일정 시간마다 직전과 다른 칸을 무작위로 골라 이벤트로 알린다.
+public enum WitchPhase
+{
+    Idle,
+    Countdown,
+    Active,
+    Turn,
+    Closing,
+    Finishing,
+    Won,
+    Lost
+}
+
+public enum WitchTalkKind
+{
+    // "너무 쉬운가?" → "다른 게임으로!"
+    Turn,
+    // "제법인데? 그럼 이건 어때?" → "리버스 인외!"
+    Curse
+}
+
+// 마녀의 회전 결계(보스). 프로토타입 HTML의 bossBattle을 옮겼다. GameFlowSystem이 소유한다.
+// - 제한시간 90초. 광산, 대장간, 지하 감옥 세 구역이 원형으로 놓이고 정면 구역 하나만 진행된다.
+// - 구역마다 2회, 총 6회를 완료하면 승리. 시간이 다 되면 패배.
+// - 한 구역에 오래 머물거나(11.5초, 대장간 17초) 완료가 나오면 마녀가 예고 후 아직 덜 깬 옆 구역으로 결계를 돌린다.
+// - 마녀는 최대 3번 저주를 걸어 한 플레이어를 그 구역의 프랍으로 바꾼다(강화 유지).
+// 구역 규칙은 RunFlow의 칸 0~2에 있다. 상태가 바뀌면 이벤트로 알리고, 처리는 FlowEventHandler가 한다.
 public sealed class WitchHouse
 {
-    // 임시값(초). DECISIONS.md 「임시값」 참고
-    public float Duration = 30f;
-    public float PointInterval = 5f;
+    public const float Duration = 90f;
+    private const float TurnDuration = 1.34f;
+    private const float FinaleDuration = 1.45f;
+    private const float CountDuration = 3f;
+    private const float CloseDuration = 0.9f;
+    private const float TurnWarning = 1.82f;
+    private const float CurseWarning = 1.76f;
+    private const float CommandDuration = 1.22f;
+    // HellDemoTransform3D.timeline
+    private const float SpellStart = 0.72f;
+    private const float SpellBind = 4.05f;
+    private const float SpellDuration = 5.4f;
 
-    public bool IsActive;
-    public float Elapsed;
+    public WitchPhase Phase = WitchPhase.Idle;
+    public float TimeLeft;
+    // 정면 구역(= RunFlow 칸 번호)
+    public int Sector;
 
     private readonly Random _random;
-    private float _pointTimer;
+    private readonly int[] _visits = new int[RunFlow.RoomCount];
+    private readonly bool[] _waiting = new bool[2];
+    private float _elapsed;
+    private float _countdownLeft;
+    private float _visitTime;
+    private int _visitUnits;
+
+    private int _turnFrom;
+    private int _turnTo;
+    private float _turnProgress;
+    private float _closeProgress;
+    private float _endTime;
+
+    private bool _hasTalk;
+    private WitchTalkKind _talkKind;
+    private int _talkStep;
+    private float _talkStart;
+    private float _talkDuration;
+    private int _talkTo;
+
+    private bool _spellActive;
+    private float _spellTime;
+    private int _spellPlayer;
+    private string _spellForm;
+    private int _spellCount;
+    private float _lastSpellAt;
+    private float _nextSpellAt;
+    private int _spellAt;
+
+    private MinigameResult _forced;
 
     public WitchHouse(Random random)
     {
         _random = random;
     }
 
+    public bool IsActive => Phase != WitchPhase.Idle && Phase != WitchPhase.Won && Phase != WitchPhase.Lost;
+
+    // 구역별 미션 번호를 무작위로 고른다. 프로토타입의 tasks 3종 중 하나
+    public int PickMode()
+    {
+        return _random.Next(3);
+    }
+
     public void Begin()
     {
-        IsActive = true;
-        Elapsed = 0f;
-        _pointTimer = PointInterval;
+        Phase = WitchPhase.Countdown;
+        TimeLeft = Duration;
+        Sector = 0;
+        _elapsed = 0f;
+        _countdownLeft = CountDuration;
+        _visitTime = 0f;
+        _visitUnits = 0;
+        for (int i = 0; i < _visits.Length; i++) _visits[i] = i == 0 ? 1 : 0;
+        _waiting[0] = _waiting[1] = false;
+        _hasTalk = false;
+        _spellActive = false;
+        _spellCount = 0;
+        _lastSpellAt = 0f;
+        _nextSpellAt = 27f;
+        _spellAt = 1 + _random.Next(3);
+        _endTime = 0f;
+        _forced = MinigameResult.None;
     }
 
     public void Stop()
     {
-        IsActive = false;
+        Phase = WitchPhase.Idle;
+        _spellActive = false;
+        _hasTalk = false;
     }
 
-    public void Tick(float deltaTime, int currentSlot, GameFlowSystem flow)
+    // 개발용. 다음 Tick에 승패를 낸다.
+    public void Force(MinigameResult result)
+    {
+        if (IsActive) _forced = result;
+    }
+
+    private static float VisitLimit(int sector)
+    {
+        return sector == 1 ? 17f : 11.5f;
+    }
+
+    private static bool IsCleared(RunFlow run, int sector)
+    {
+        IMinigameRule rule = run.GetRule(sector);
+        return rule == null || rule.Complete >= rule.Needed;
+    }
+
+    private static int TotalDone(RunFlow run)
+    {
+        int total = 0;
+        for (int i = 0; i < run.SlotCount; i++)
+        {
+            IMinigameRule rule = run.GetRule(i);
+            total += Math.Min(rule.Complete, rule.Needed);
+        }
+
+        return total;
+    }
+
+    private static int TotalNeeded(RunFlow run)
+    {
+        int total = 0;
+        for (int i = 0; i < run.SlotCount; i++) total += run.GetRule(i).Needed;
+        return total;
+    }
+
+    public void Tick(float deltaTime, RunFlow run, PlayerInput p1, PlayerInput p2, string[] formIds, GameFlowSystem flow)
     {
         if (!IsActive) return;
 
-        Elapsed += deltaTime;
-        if (Elapsed >= Duration)
+        if (_forced != MinigameResult.None)
         {
-            IsActive = false;
-            flow.Enqueue(new BossTimeUpEvent());
+            bool won = _forced == MinigameResult.Success;
+            _forced = MinigameResult.None;
+            Finish(won, flow);
             return;
         }
 
-        _pointTimer -= deltaTime;
-        if (_pointTimer > 0f) return;
+        _elapsed += deltaTime;
+        if (_hasTalk && _talkStep == 1 && _elapsed - _talkStart >= _talkDuration) _hasTalk = false;
 
-        _pointTimer = PointInterval;
-        flow.Enqueue(new WitchPointedEvent { Slot = PickTarget(currentSlot) });
+        switch (Phase)
+        {
+            case WitchPhase.Finishing:
+                _endTime += deltaTime;
+                if (_endTime >= FinaleDuration) Finish(true, flow);
+                return;
+
+            case WitchPhase.Turn:
+                _turnProgress = Math.Min(1f, _turnProgress + deltaTime / TurnDuration);
+                if (_turnProgress < 1f) return;
+
+                Sector = _turnTo;
+                _visits[Sector]++;
+                Phase = WitchPhase.Countdown;
+                _countdownLeft = CountDuration;
+                flow.Enqueue(new WitchSectorEnteredEvent { Sector = Sector });
+                return;
+
+            case WitchPhase.Countdown:
+                _countdownLeft = Math.Max(0f, _countdownLeft - Math.Min(deltaTime, 0.5f));
+                if (_countdownLeft <= 0f) EnterActive(run, p1, p2);
+                return;
+
+            case WitchPhase.Closing:
+                AdvanceSpell(deltaTime, flow);
+                _closeProgress = Math.Min(1f, _closeProgress + deltaTime / CloseDuration);
+                if (_closeProgress < 1f || _spellActive) return;
+
+                if (TotalDone(run) >= TotalNeeded(run)) Phase = WitchPhase.Finishing;
+                else StartTurn(run, flow);
+                return;
+        }
+
+        TickActive(deltaTime, run, p1, p2, formIds, flow);
     }
 
-    // 직전과 다른 칸을 무작위로 고른다. previous가 -1이면 아무 칸이나.
-    public int PickTarget(int previous)
+    private void TickActive(float deltaTime, RunFlow run, PlayerInput p1, PlayerInput p2, string[] formIds, GameFlowSystem flow)
     {
-        if (previous < 0) return _random.Next(RunFlow.MinigameCount);
+        IMinigameRule rule = run.GetRule(Sector);
+        if (rule == null) return;
 
-        int next = _random.Next(RunFlow.MinigameCount - 1);
-        return next >= previous ? next + 1 : next;
+        // 구역에 들어설 때 누르고 있던 키는 한 번 뗄 때까지 받지 않는다.
+        if (_waiting[0]) _waiting[0] = p1.HasAny;
+        if (_waiting[1]) _waiting[1] = p2.HasAny;
+        PlayerInput a = _waiting[0] ? default : p1;
+        PlayerInput b = _waiting[1] ? default : p2;
+
+        bool earned = IsCleared(run, Sector);
+        if (!earned)
+        {
+            float step = Math.Min(deltaTime, TimeLeft);
+            TimeLeft = Math.Max(0f, TimeLeft - deltaTime);
+            _visitTime += deltaTime;
+            rule.Tick(step, a, b);
+        }
+
+        AdvanceSpell(deltaTime, flow);
+
+        if (TimeLeft <= 0f && TotalDone(run) < TotalNeeded(run))
+        {
+            Finish(false, flow);
+            return;
+        }
+
+        if (_spellActive)
+        {
+            if (IsCleared(run, Sector) && _spellTime >= SpellBind) StartClosing(run, flow);
+            return;
+        }
+
+        if (_hasTalk && _talkKind == WitchTalkKind.Curse && _talkStep == 0)
+        {
+            if (_elapsed - _talkStart >= _talkDuration) StartSpell(run, formIds, flow);
+            return;
+        }
+
+        if (IsCleared(run, Sector))
+        {
+            StartClosing(run, flow);
+            return;
+        }
+
+        if (_hasTalk && _talkKind == WitchTalkKind.Turn && _talkStep == 0)
+        {
+            if (_elapsed - _talkStart >= _talkDuration) StartTurn(run, flow);
+            return;
+        }
+
+        bool canTurn = AnyOtherUncleared(run);
+        bool dueForTurn = canTurn && _visitTime >= VisitLimit(Sector) - TurnWarning;
+        if (SpellReady(run) && (_spellCount == 0 || !dueForTurn)) Announce(WitchTalkKind.Curse, CurseWarning, Sector, flow);
+        else if (dueForTurn || canTurn && rule.Complete > _visitUnits) AnnounceTurn(run, TurnWarning, flow);
+    }
+
+    private bool AnyOtherUncleared(RunFlow run)
+    {
+        for (int i = 0; i < run.SlotCount; i++)
+        {
+            if (i != Sector && !IsCleared(run, i)) return true;
+        }
+
+        return false;
+    }
+
+    private void EnterActive(RunFlow run, PlayerInput p1, PlayerInput p2)
+    {
+        Phase = WitchPhase.Active;
+        _visitTime = 0f;
+        IMinigameRule rule = run.GetRule(Sector);
+        _visitUnits = rule != null ? rule.Complete : 0;
+        _waiting[0] = p1.HasAny;
+        _waiting[1] = p2.HasAny;
+    }
+
+    // 아직 덜 깬 옆 구역 중 방문이 가장 적은 곳. 없으면 -1
+    private int TurnDestination(RunFlow run)
+    {
+        int best = -1;
+        int fewest = int.MaxValue;
+        int candidates = 0;
+        int[] directions = { -1, 1 };
+        int[] picks = new int[2];
+
+        for (int i = 0; i < directions.Length; i++)
+        {
+            int to = (Sector + directions[i] + RunFlow.RoomCount) % RunFlow.RoomCount;
+            if (IsCleared(run, to)) continue;
+
+            if (_visits[to] < fewest)
+            {
+                fewest = _visits[to];
+                candidates = 0;
+            }
+
+            if (_visits[to] == fewest) picks[candidates++] = to;
+        }
+
+        if (candidates > 0) best = picks[_random.Next(candidates)];
+        return best;
+    }
+
+    private void Announce(WitchTalkKind kind, float seconds, int to, GameFlowSystem flow)
+    {
+        _hasTalk = true;
+        _talkKind = kind;
+        _talkStep = 0;
+        _talkStart = _elapsed;
+        _talkDuration = seconds;
+        _talkTo = to;
+        flow.Enqueue(new WitchTalkEvent { Kind = kind, Step = 0 });
+    }
+
+    private void AnnounceTurn(RunFlow run, float seconds, GameFlowSystem flow)
+    {
+        int destination = TurnDestination(run);
+        if (destination < 0) return;
+
+        Announce(WitchTalkKind.Turn, seconds, destination, flow);
+    }
+
+    private void Command(GameFlowSystem flow)
+    {
+        _talkStep = 1;
+        _talkStart = _elapsed;
+        _talkDuration = CommandDuration;
+        flow.Enqueue(new WitchTalkEvent { Kind = _talkKind, Step = 1 });
+    }
+
+    private void StartTurn(RunFlow run, GameFlowSystem flow)
+    {
+        if (!_hasTalk || _talkKind != WitchTalkKind.Turn)
+        {
+            int destination = TurnDestination(run);
+            if (destination < 0)
+            {
+                Phase = WitchPhase.Finishing;
+                return;
+            }
+
+            Announce(WitchTalkKind.Turn, 0f, destination, flow);
+        }
+
+        Command(flow);
+        _turnFrom = Sector;
+        _turnTo = _talkTo;
+        _turnProgress = 0f;
+        Phase = WitchPhase.Turn;
+    }
+
+    private void StartClosing(RunFlow run, GameFlowSystem flow)
+    {
+        if (AnyOtherUncleared(run))
+        {
+            float closeTime = _spellActive ? Math.Max(CloseDuration, SpellDuration - _spellTime) : CloseDuration;
+            if (!_hasTalk) AnnounceTurn(run, closeTime, flow);
+            else _talkDuration = Math.Min(_talkDuration, _elapsed - _talkStart + closeTime);
+        }
+
+        Phase = WitchPhase.Closing;
+        _closeProgress = 0f;
+    }
+
+    private bool SpellReady(RunFlow run)
+    {
+        if (_spellCount >= 3 || IsCleared(run, Sector) || TimeLeft <= CurseWarning + SpellDuration) return false;
+
+        float activeTime = Duration - TimeLeft;
+        int done = TotalDone(run);
+        if (_spellCount == 0) return done >= _spellAt || activeTime >= _nextSpellAt;
+
+        bool finalSealReady = _spellCount == 1 && done == TotalNeeded(run) - 1 && activeTime - _lastSpellAt >= 14f;
+        return finalSealReady || activeTime >= _nextSpellAt;
+    }
+
+    // 프로토타입의 createSpell: 무작위 플레이어를 그 구역의 프랍 중 하나로 바꾼다. 바꿀 것이 없으면 다른 플레이어
+    private void StartSpell(RunFlow run, string[] formIds, GameFlowSystem flow)
+    {
+        Command(flow);
+
+        int player = _random.Next(2);
+        string form = PickCurseForm(Sector, player, formIds);
+        if (form == null)
+        {
+            player = 1 - player;
+            form = PickCurseForm(Sector, player, formIds);
+        }
+
+        _spellActive = form != null;
+        _spellPlayer = player;
+        _spellForm = form;
+        _spellTime = SpellStart;
+        _visitTime = Math.Min(_visitTime, VisitLimit(Sector) - 4.5f);
+        _spellCount++;
+        _lastSpellAt = Duration - TimeLeft;
+        _nextSpellAt = _lastSpellAt + 18f + (float)_random.NextDouble() * 5f;
+    }
+
+    private string PickCurseForm(int room, int player, string[] formIds)
+    {
+        FormDefinition[] props = FormCatalog.RoomProps[room];
+        int count = 0;
+        for (int i = 0; i < props.Length; i++)
+        {
+            if (FormCatalog.CanCurseInto(props[i], player, formIds)) count++;
+        }
+
+        if (count == 0) return null;
+
+        int pick = _random.Next(count);
+        for (int i = 0; i < props.Length; i++)
+        {
+            if (!FormCatalog.CanCurseInto(props[i], player, formIds)) continue;
+            if (pick-- == 0) return props[i].Id;
+        }
+
+        return null;
+    }
+
+    private void AdvanceSpell(float deltaTime, GameFlowSystem flow)
+    {
+        if (!_spellActive) return;
+
+        float before = _spellTime;
+        _spellTime = Math.Min(SpellDuration, _spellTime + deltaTime);
+        if (before < SpellBind && _spellTime >= SpellBind)
+        {
+            flow.Enqueue(new WitchCurseBoundEvent { Player = _spellPlayer, FormId = _spellForm });
+        }
+
+        if (_spellTime >= SpellDuration) _spellActive = false;
+    }
+
+    private void Finish(bool won, GameFlowSystem flow)
+    {
+        Phase = won ? WitchPhase.Won : WitchPhase.Lost;
+        _spellActive = false;
+        _hasTalk = false;
+        flow.Enqueue(new BossFinishedEvent { Won = won });
+    }
+
+    public string Status(RunFlow run)
+    {
+        return "남은 " + TimeLeft.ToString("0.0") + "초 · 구역 " + RunFlow.StageNames[Sector] + " · 완료 " + TotalDone(run) + "/" + TotalNeeded(run);
     }
 }

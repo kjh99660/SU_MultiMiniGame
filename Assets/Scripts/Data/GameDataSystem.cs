@@ -26,6 +26,9 @@ public sealed class GameDataSystem
     private readonly Dictionary<Guid, IGameDataObject> _objects = new Dictionary<Guid, IGameDataObject>();
     private readonly Dictionary<GameObjectType, IGameObjectFactory> _factories = new Dictionary<GameObjectType, IGameObjectFactory>();
 
+    // 플레이어 번호 순서의 런 상태
+    public PlayerData[] Players;
+
     public int ObjectCount => _objects.Count;
 
     public void Initialize()
@@ -34,6 +37,47 @@ public sealed class GameDataSystem
 
         AddFactory(new PlayerDataFactory());
         IsInitialized = true;
+
+        Players = new PlayerData[FormCatalog.BaseForms.Length];
+        for (int i = 0; i < Players.Length; i++)
+        {
+            Players[i] = (PlayerData)Create(GameObjectType.Player);
+            Players[i].PlayerIndex = i;
+            Players[i].ResetForm();
+        }
+    }
+
+    // 두 플레이어를 기본 무기, 강화 0으로 되돌린다.
+    public void ResetPlayers()
+    {
+        if (!IsInitialized) return;
+
+        for (int i = 0; i < Players.Length; i++)
+        {
+            Players[i].ResetForm();
+        }
+    }
+
+    public string[] GetFormIds()
+    {
+        string[] ids = new string[Players.Length];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ids[i] = Players[i].FormId;
+        }
+
+        return ids;
+    }
+
+    public int[] GetLevels()
+    {
+        int[] levels = new int[Players.Length];
+        for (int i = 0; i < levels.Length; i++)
+        {
+            levels[i] = Players[i].Level;
+        }
+
+        return levels;
     }
 
     private void AddFactory(IGameObjectFactory factory)
@@ -124,6 +168,7 @@ public sealed class GameDataSystem
         if (!IsInitialized) return;
 
         Clear();
+        Players = null;
         _factories.Clear();
         IsInitialized = false;
     }

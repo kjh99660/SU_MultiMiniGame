@@ -5,9 +5,11 @@ public interface IFlowEvent
 {
 }
 
-// 런을 처음부터 시작해 달라는 요청
+// 캠페인을 처음(광산)부터 시작해 달라는 요청
 public sealed class RunStartRequestedEvent : IFlowEvent
 {
+    // 마녀의 회전 결계 패배 후 재시작이면 true. 방별 패배 횟수를 유지한다.
+    public bool KeepLosses;
 }
 
 // 컷씬이 화면을 완전히 가렸다.
@@ -20,31 +22,56 @@ public sealed class TransitionOpenedEvent : IFlowEvent
 {
 }
 
-// 미니게임 규칙이 결과를 냈다.
+// 방(광산, 대장간, 지하 감옥)의 결과가 나왔다. 시간 초과는 Failure다.
 public sealed class MinigameFinishedEvent : IFlowEvent
 {
-    public int Slot;
     public MinigameResult Result;
 }
 
-// 마녀가 다른 칸을 가리켰다.
-public sealed class WitchPointedEvent : IFlowEvent
+// 연출(강화, 패배 변신, 패배 장면, 승리)이 형태를 바꿀 시점에 닿았다.
+public sealed class SequenceBoundEvent : IFlowEvent
 {
-    public int Slot;
+    public SequenceKind Kind;
 }
 
-// 마녀의 집 제한시간을 버텼다.
-public sealed class BossTimeUpEvent : IFlowEvent
+// 연출이 끝났다.
+public sealed class SequenceFinishedEvent : IFlowEvent
+{
+    public SequenceKind Kind;
+}
+
+// 마녀의 회전 결계: 결계가 돌아 새 구역에 들어섰다.
+public sealed class WitchSectorEnteredEvent : IFlowEvent
+{
+    public int Sector;
+}
+
+// 마녀의 대사 시점. 대사 표시와 소리는 이 이벤트로 처리한다.
+public sealed class WitchTalkEvent : IFlowEvent
+{
+    public WitchTalkKind Kind;
+    public int Step;
+}
+
+// 마녀의 저주가 플레이어를 프랍으로 바꿀 시점에 닿았다. 강화 레벨은 유지된다.
+public sealed class WitchCurseBoundEvent : IFlowEvent
+{
+    public int Player;
+    public string FormId;
+}
+
+// 마녀의 회전 결계가 끝났다.
+public sealed class BossFinishedEvent : IFlowEvent
+{
+    public bool Won;
+}
+
+// 아케이드: 다음 관문(재도전 포함)이나 최종전을 열어 달라는 요청. 무엇을 열지는 ArcadeFlow가 갖고 있다.
+public sealed class ArcadeRoomRequestedEvent : IFlowEvent
 {
 }
 
-// 플레이어가 상호작용 키를 눌렀다.
-public sealed class PlayerInteractedEvent : IFlowEvent
-{
-    public int PlayerIndex;
-}
-
-// 개발용. 입력을 받는 미니게임의 결과를 강제로 낸다.
+// 개발용. 진행 중인 방이나 마녀의 회전 결계의 결과를 강제로 낸다.
 public sealed class DebugMinigameResultEvent : IFlowEvent
 {
     public MinigameResult Result;

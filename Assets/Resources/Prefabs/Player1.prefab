@@ -120,6 +120,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b5aca1e15ebc40a38dc2a300c7d8d473, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerUnit
-  MoveSpeed: 5
+  HeightOffset: 1
+  FormScale: 1.4
   BodyColor: {r: 0.3, g: 0.75, b: 0.95, a: 1}
   PlayerIndex: 0

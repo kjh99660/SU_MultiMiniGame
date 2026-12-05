@@ -13,21 +13,24 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 파일 | 내용 | 언제 읽나 |
 | --- | --- | --- |
 | `AGENTS.md` | 작업 규칙과 저장소 현황 (이 파일) | 항상 |
-| `DESIGN.md` | 기획안 v0.1 요점 정리 | 게임 규칙, 캐릭터, UI, 범위를 다룰 때 |
+| `DESIGN.md` | 기획 요점. 2026-12-05부터 프로토타입 HTML이 기준 | 게임 규칙, 캐릭터, UI, 범위를 다룰 때 |
 | `DECISIONS.md` | 확정 사항, 미결정 사항, 결정 기록 | 사양을 가정하기 전에 |
 | `MINIGAME_TEMPLATE.md` | 미니게임 명세 템플릿 | 미니게임을 새로 만들거나 고칠 때 |
 
 기획 원본은 「2인협동_미니게임_로그라이크_기획안_20261130.pdf」(버전 0.1, 회의일 2026-11-30)이며 저장소에는 포함되어 있지 않습니다.
 `DESIGN.md`와 원본이 다르면 원본과 팀의 최신 결정이 우선합니다.
 
+**2026-12-05부터 게임 규칙의 기준은 기획자가 만든 프로토타입 HTML(「협동 게임 지옥」, co-op-hell)입니다.** 저장소에는 포함되어 있지 않으며, 규칙과 수치를 옮길 때 코드 주석에 원본 함수 이름(`buildForge`, `bossBattle` 등)을 남깁니다. 프로토타입에서 추출한 이미지, 음악, 메시는 `Assets/Reference`와 `Assets/Resources/Forms`에 있습니다.
+
 ## 저장소 현황
 
 - 엔진: Unity `6000.3.26f1` (`ProjectSettings/ProjectVersion.txt`)
 - 렌더 파이프라인: URP `17.3.0`
-- 입력: Input System `1.20.0`. 플레이어 이동과 상호작용은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + Q, 2P 방향키 + Enter). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
+- 입력: Input System `1.20.0`. 플레이어 입력은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + SPACE, 2P 방향키 + Enter. 보조 축 1P Q/E, 2P I/K(PageUp/PageDown), 아케이드 소모품 1P 1·2). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
 - 테스트: Unity Test Framework `1.6.0` 설치됨, 테스트 코드는 아직 없음
 - 씬: `Assets/Scenes/SampleScene.unity` 하나 (템플릿 기본 씬). `Main`은 `MainFlow` 오브젝트에 배치됨
-- 게임 코드: `Assets/Scripts`에 런 진행(미니게임 3종 → 마녀의 집), 컷씬, 2인 유닛, 프랍 변신, 카메라 환경의 골격이 있음. 미니게임 3종은 자리 표시용이며 실제 규칙과 상호작용 동작은 아직 없음. 화면에 띄우는 UI는 없음. `Assets/TutorialInfo`는 템플릿 부속물
+- 게임 코드: `Assets/Scripts`에 프로토타입 기준 캠페인(미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계)과 아케이드 원정(관문 3개 → 최종전, 상점, 길목 이벤트, 소모품), 형태(무기와 프랍)와 강화, 연출 타이밍, 컷씬, 카메라 환경이 있음. 캠페인 세 방(광차 1인칭 조준 포함)과 아케이드 관문 5종을 옮겼음. 화면에 띄우는 UI와 연출 화면은 없음(진행은 `[Run]` 로그)
+- 모드: `Main` 인스펙터의 `Mode`(Campaign / Arcade)로 고름
 
 어셈블리 정의와 네임스페이스는 쓰지 않습니다 (전부 `Assembly-CSharp`, 전역 네임스페이스).
 새 구조를 도입할 때는 이 파일의 이 절을 함께 갱신합니다.
@@ -41,16 +44,17 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | Main | `Assets/Scripts/Main.cs` | 시스템 생성, 초기화 순서, 프레임 호출 순서, 씬 연결, 정리 순서를 이 파일에서 직접 관리 |
 | System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameCameraSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
 | Helper | `GameInputHelper`, `GameCameraHelper`, `GameUnitHelper`, `GameTransitionHelper`, `GameRunHelper`, `GameUIHelper` | Unity 의존 코드. 시스템(또는 Flow의 하위 객체)이 내부에서 직접 생성 |
-| Flow 하위 객체 | `RunFlow`, `WitchHouse`, `TransitionFlow`, `FlowEventHandler` | 순수 C#. `GameFlowSystem`이 소유하고 구동. 아래 「게임 흐름」 참고 |
-| 컴포넌트 | `PlayerUnit`, `PropObject`, `MinigameStage`, `PropSpot` | 프리팹에 붙는 MonoBehaviour. `Update` 없이 데이터와 Helper가 호출하는 메서드만 가짐 |
+| Flow 하위 객체 | `RunFlow`, `WitchHouse`, `ArcadeFlow`, `TransitionFlow`, `SequenceFlow`, `FlowEventHandler` | 순수 C#. `GameFlowSystem`이 소유하고 구동. 아래 「게임 흐름」 참고 |
+| 컴포넌트 | `PlayerUnit`, `MinigameStage`, `PropSpot` | 프리팹에 붙는 MonoBehaviour. `Update` 없이 데이터와 Helper가 호출하는 메서드만 가짐 |
+| 미니게임 규칙 | `IMinigameRule` 구현(캠페인 `CartRule`, `ForgeRule`, `PrisonRule` / 아케이드 `ArcadeRule` 파생 5종, `ArcadeBossRule`) | 순수 C#. 판정과 액터(플레이어) 위치를 가짐. 아래 「미니게임 규칙」, 「아케이드」 참고 |
 
-- 초기화 순서는 `Data → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → UI.Tick`이며, 유닛 이동은 `Flow.Tick` 안에서 호출됩니다.
+- 초기화 순서는 `Data → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → UI.Tick`이며, 유닛 배치는 `Flow.Tick` 안에서 호출됩니다.
 - 시스템 계층에서 좌표가 필요하면 `Vector3` 대신 `WorldPosition`(`Assets/Scripts/Data`)을 씁니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 구독형 이벤트 버스는 만들지 않습니다. 흐름 이벤트 큐는 아래 「흐름 이벤트 규칙」을 따릅니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
-- UI 시스템의 뼈대(Presenter, View, Command)는 남아 있지만 현재 화면에 띄우는 View는 없습니다. `GameUIHelper`가 `SidePanel`과 `PopUp`을 만들지 않으며, 관련 Presenter는 View가 null이면 아무것도 하지 않습니다. `SidePanelView`, `PopUpView`, `Assets/Resources/UI/SidePanel.prefab`은 다시 쓸 때를 위해 남겨 둔 파일입니다.
+- UI 시스템의 뼈대(Presenter 등록, 메뉴 토글, `GameUIHelper`의 캔버스 루트)만 있고 화면에 띄우는 View와 Presenter는 없습니다. 사이드 패널과 팝업은 2026-12-05에 지웠습니다.
 - 네트워크 시스템은 로컬 프로토타입 범위 밖이라 없습니다.
 
 ### 게임 흐름 (`GameFlowSystem`, `Assets/Scripts/Flow`)
@@ -59,18 +63,53 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 | 하위 객체 | 파일 | 역할 |
 | --- | --- | --- |
-| `RunFlow` | `Flow/RunFlow.cs` | 진행 단계(`StageIndex`), 칸별 미니게임 규칙과 카메라 환경, 입력을 받는 칸(`ActiveSlot`) |
-| `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 집 제한시간, 마녀가 칸을 가리키는 주기 |
+| `RunFlow` | `Flow/RunFlow.cs` | 캠페인 단계(`StageIndex`), 칸별 규칙과 맵 정보, 방 남은 시간, 방별 패배 횟수 |
+| `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 회전 결계(보스). 구역 회전, 예고, 저주, 제한시간 |
 | `TransitionFlow` | `Flow/TransitionFlow.cs` | 화면을 가리는 컷씬. `GameTransitionHelper`(검은 화면 페이드)를 소유 |
-| `GameRunHelper` | `Run/GameRunHelper.cs` | 미니게임 프리팹과 프랍 생성 (Unity 의존) |
+| `SequenceFlow` | `Flow/SequenceFlow.cs` | 방 사이 연출(강화, 패배 변신, 패배 장면, 승리)의 시간 |
+| `ArcadeFlow` | `Flow/ArcadeFlow.cs` | 아케이드 원정. 경로, 체력, 금화, 점수, 상점, 길목 이벤트, 소모품과 유물, 최종전 |
+| `GameRunHelper` | `Run/GameRunHelper.cs` | 방 맵 프리팹, 프랍 모델, 바닥 자리 표시 생성 (Unity 의존) |
 
-- `Flow.Tick` 순서: 컷씬 진행 → (게임플레이 중이고 메뉴가 닫혀 있으면) 마녀의 집, 입력을 받는 칸의 미니게임 규칙 → 흐름 이벤트 처리 → 입력을 받는 칸의 유닛 이동.
-- `GamePhase`는 `Ready`, `Transitioning`(컷씬 중), `Playing`(게임플레이 중) 등으로 흐름 상태를 나타냅니다. 입력은 `Playing`일 때만 게임플레이로 들어갑니다.
-- 진행 순서는 미니게임 1 → 2 → 3 → 마녀의 집(보스) → 처음입니다. 미니게임은 한 씬 안에서 프리팹(`Assets/Resources/Minigames/Minigame1~3`)으로 생성하고, 루트의 `MinigameStage`가 카메라 환경, 시작 위치, 자리 표시용 성공 시간을 갖습니다.
-- 규칙은 `IMinigameRule`로 분리합니다. 지금은 모두 `PlaceholderMinigameRule`이며, 실제 규칙은 `RunFlow.CreateRule`에서 종류에 맞게 만듭니다.
-- 유닛 이동 평면은 미니게임의 카메라 환경을 따릅니다 (`RunFlow.MovesOnGround(slot)`).
-- 각 상황에서 무엇이 일어나는지(성공, 패배, 프랍 변신, 마녀의 집, 컷씬 전후 처리)는 모두 `Flow/EventHandler.cs`에 있습니다.
-- 진행 상황은 아직 화면에 표시하지 않고 `[Run]` 로그로 남깁니다. 개발용 키: F2 성공, F3 패배.
+- 캠페인: 미친 폭주 광차(0) → 대장간(1) → 지하 감옥(2) → 마녀의 회전 결계(3). 맵 프리팹은 `Assets/Resources/Minigames/Minigame1~3`(광산, 대장간, 감옥)입니다. 아케이드는 `Arcade`(관문), `ArcadeBoss`(최종전)를 씁니다.
+- 방 성공: 강화 연출 → 두 플레이어 강화 +1(최대 3) → 다음 방. 방 패배(시간 초과 포함): 패배 변신 연출 → 방마다 정해진 한 명이 프랍으로 바뀜(강화 0) → 다음 방.
+- 마녀의 회전 결계: 세 구역 맵을 `SlotSpacing`(100)만큼 떨어뜨려 놓고 정면 구역만 비춥니다. 승리하면 처음부터 새 캠페인, 패배하면 패배 장면 뒤 광산부터 다시(방별 패배 횟수 유지).
+- `Flow.Tick` 순서: 컷씬 → 연출 → (게임플레이 중이고 메뉴가 닫혀 있으면) 아케이드 원정, 방 또는 마녀의 회전 결계 → 흐름 이벤트 처리 → 유닛과 바닥 자리 표시 배치.
+- `GamePhase`: `Ready`, `Transitioning`(컷씬), `Sequence`(연출), `Playing`(게임플레이). 입력은 `Playing`일 때만 게임플레이로 들어갑니다.
+- 각 상황에서 무엇이 일어나는지는 모두 `Flow/EventHandler.cs`에 있습니다.
+- 진행 상황은 아직 화면에 표시하지 않고 `[Run]` 로그로 남깁니다(규칙 안내 문구, 남은 시간, 마녀 대사, 변신). 개발용 키: F2 성공, F3 패배(보스에서는 승리/패배).
+
+### 미니게임 규칙 (`IMinigameRule`, `Assets/Scripts/Run`)
+
+- 규칙은 판정과 **액터(플레이어) 위치**를 함께 가집니다. 입력(`PlayerInput`: 이동, 행동 키 누름/유지/뗌)을 받아 위치를 움직이고, `Flow.Tick`이 매 프레임 `Units.Place`로 유닛을 그 위치에 놓습니다. 유닛이 스스로 움직이지 않습니다.
+- 좌표는 미니게임 기준점에서의 상대 위치이며 바닥은 XZ 평면입니다. 프로토타입의 보드 좌표를 옮길 때 변환 방법을 규칙 주석에 적습니다.
+- `GetMarkers`로 바닥 자리 표시(플레이어가 설 곳, 지금 행동할 곳)를 내보내면 `GameRunHelper`가 원판으로 그립니다. 1P 주황, 2P 민트, 지금 행동할 곳은 금색입니다.
+- 규칙은 `RuleContext`(형태 Id, 강화 레벨, 목표 횟수, 보스 여부, 시드)로 만듭니다. 형태와 레벨에 따른 판정 보정은 프로토타입 수치를 그대로 씁니다. 마녀의 회전 결계 구역은 형태와 상관없이 기본 무기와 강화 레벨로 판정합니다.
+- 방 규칙은 `RunFlow.CreateRule(room, mode, context)`에서 고릅니다. 광산 `CartRule`, 대장간 `ForgeRule`, 지하 감옥 `PrisonRule`이며, 방으로 쓸 때와 결계 구역(`context.Boss`)으로 쓸 때 규칙이 다릅니다.
+
+| 규칙 | 방 | 결계 구역 (미션 3종 중 하나, 2회) | 원본 |
+| --- | --- | --- | --- |
+| `CartRule` | 탑승 → 선로 → 습격 → 절정(1인칭 조준, `CartCrossfire`) → 제동, 정차선에서 멈추면 성공. 체력 4, 116초 | 광차 제동과 도약 / 유령 선로 / 해골 수문장. 전 선로 틈을 도약해야 1회 | `HellRunawayCart.makeSimulation`, `HellCartCrossfire` |
+| `ForgeRule` | 펄펄 대장간 3회 | 펄펄 대장간 / 함께 담금질 / 공명 세 박자 | `buildForge` |
+| `PrisonRule` | 열쇠 세 개(야바위, 금고, 종탑 섞은 순서) | 지정 미션부터 2개 | `buildPrison` |
+
+- 광차 1인칭 조준 구간: 1P W/S 조준 높이(가로 띠), E/Q 속도, SPACE 베기(고블린, 방패 벗긴 해골). 2P 방향키 조준점, I/K 선로, ENTER 사격(유령, 화살, 해골 방패). 마지막 해골 수문장을 쓰러뜨리기 전에는 수문장 앞에서 멈춥니다. 화면 좌표는 광차 앞 바닥에 펼쳐 자리 표시로 그립니다.
+
+### 아케이드 (`ArcadeFlow`, `Assets/Scripts/Arcade`)
+
+- 원본은 프로토타입의 `HellRun`(원정), `HellMinis`(관문), `HellFusionBoss`(최종전)입니다.
+- 원정: 배치(Layout)가 겹치지 않는 관문 3개 → 최종전 「마녀의 역류」. 공용 체력 3, 금화 4, 돋보기 1개로 시작합니다. 관문 실패는 체력 −1 후 같은 시드로 재도전, 체력 0이면 원정 종료입니다.
+- 1·2번째 관문 뒤에는 상점과 길목 이벤트(별점술사 또는 해골 도박사)를 무작위 순서로 한 번씩 방문합니다. 둘이 같은 항목을 고르면 확정되는 투표 방식이며, 화면 UI가 없어 로그로 보여 줍니다.
+- 소모품: 돋보기(1, 3초 정지와 힌트), 모래시계(2, 4초 감속), 기억 태엽, 입장권. 유물: 서리 심지, 잔향 손잡이, 부엉이 깃털.
+- 관문 좌표는 프로토타입 960×540 픽셀 그대로이며 `ArcadeRule.World`가 ((x − 480) × 0.0125, 0, (270 − y) × 0.0125)로 바꿉니다. 난수는 프로토타입과 같은 LCG를 써서 같은 시드면 같은 배치가 나옵니다.
+- 관문을 새로 옮기면 `ArcadeCatalog.Games`에 한 줄 추가합니다. 최종전 장치(`ArcadeBossRule`)는 프로토타입의 20종 축소판이 모두 들어 있습니다.
+
+| 관문 | 클래스 | 배치 |
+| --- | --- | --- |
+| 맞물림 금고 | `ArcadeShatterRule` | bench |
+| 광산 특급 | `ArcadeRailRule` | side |
+| 반사 광선포 | `ArcadeMirrorsRule` | first |
+| 도깨비 야바위 | `ArcadeHuntRule` | table |
+| 영혼 올가미 | `ArcadeAegisRule` | top |
 
 ### 흐름 이벤트 규칙 (기본 규칙)
 
@@ -78,24 +117,24 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 이벤트는 Unity 이벤트나 C# `event`가 아닌 Command입니다. 이벤트 클래스는 데이터만 담고(`Flow/FlowEvents.cs`), 처리 코드는 넣지 않습니다.
 - 처리 메서드는 모두 `Flow/EventHandler.cs`의 `FlowEventHandler`에 `private void Handle(이벤트타입 e)` 형태로 둡니다. `Main.Awake` 초기화 때 `GameFlowSystem`이 리플렉션으로 이벤트 타입별로 연결합니다. 이벤트 타입 하나에 처리 메서드 하나이며, 처리 메서드가 없는 이벤트는 초기화 때 오류 로그가 납니다.
 - **이벤트 처리 중에는 새 이벤트를 발행하지 않습니다.** `Flow.Enqueue`가 거부하고 오류 로그를 남깁니다. 이어지는 일이 필요하면 처리 메서드는 상태만 바꾸고, 다음 이벤트는 하위 객체(`RunFlow`, `WitchHouse`, `TransitionFlow`)의 `Tick`이 발행하게 합니다. 처리 메서드가 호출하는 하위 객체 메서드도 이벤트를 발행하면 안 됩니다.
-- 이벤트를 발행하는 곳은 하위 객체의 `Tick`과 입력 Handler, `Main`(런 시작 요청)뿐입니다.
+- 이벤트를 발행하는 곳은 하위 객체의 `Tick`과 입력 Handler, `Main`(런 시작 요청)뿐입니다. `ArcadeFlow.CloseResult`처럼 처리 메서드가 부르는 메서드는 상태만 바꿉니다.
 - 이것은 구독형 이벤트 버스가 아닙니다. 하나의 이벤트는 하나의 처리 메서드로만 갑니다.
 - 클래스 이름이 `EventHandler`가 아닌 이유는 `System.EventHandler`와 이름이 겹치기 때문입니다.
 
 ### 카메라 (`GameCameraSystem`, `Assets/Scripts/Camera`)
 
-- 카메라 환경은 `CameraViewType.Side2D`(정면 직교, 2D처럼 보임)와 `CameraViewType.TiltedTop3D`(기울어진 원근 탑뷰) 두 가지이며, 미니게임 프리팹이 정합니다.
-- 일반 진행은 `ShowSingle`로 전체 화면 한 칸, 마녀의 집은 `ShowSplit`로 가로 3분할입니다. 0번 칸은 씬의 `MainCamera` 태그 카메라를 쓰고, 분할용 카메라는 필요할 때 활성 씬에 만듭니다.
-- 환경별 값과 배경색은 `Assets/Resources/Camera/GameCameraSettings.asset`에 있습니다. 설정의 `Target`은 미니게임 기준점에서의 상대 위치입니다. 에셋이 없으면 `GameCameraSettings`의 코드 기본값을 씁니다.
+- 카메라 환경은 `CameraViewType.Side2D`(정면 직교)와 `CameraViewType.TiltedTop3D`(기울어진 원근 탑뷰) 두 가지이며, 방 맵 프리팹(`MinigameStage.View`)이 정합니다. 현재 세 방 모두 3D 탑뷰입니다.
+- 방, 마녀의 회전 결계, 아케이드 모두 `ShowSingle`로 전체 화면 한 칸을 씁니다. 결계가 돌면 정면 구역으로 카메라를 옮깁니다. `ShowSplit`(분할)과 `Highlight`는 남아 있지만 지금은 쓰지 않습니다.
+- 환경별 값과 배경색은 `Assets/Resources/Camera/GameCameraSettings.asset`에 있습니다. 설정의 `Target`은 미니게임 기준점에서의 상대 위치입니다.
 
-### 유닛과 프랍 (`GameUnitSystem`, `Assets/Scripts/Unit`)
+### 플레이어 형태와 유닛 (`Assets/Scripts/Data`, `Assets/Scripts/Unit`)
 
-- 플레이어 프리팹은 `Assets/Resources/Prefabs/Player1`, `Player2`이고 루트에 `PlayerUnit`이 있습니다. 미니게임 칸마다 두 명씩, 그 미니게임의 `PlayerSpawns` 위치에 생성합니다.
-- 유닛 이동은 `Flow.Tick`이 입력을 받는 칸과 이동 평면을 정해 `Units.Tick(slot, onGround, deltaTime)`으로 호출합니다. 2D는 화면 평면(XY), 3D 탑뷰는 바닥 평면(XZ)입니다.
-- 플레이어 입력은 플레이어 번호(0 = 1P, 1 = 2P)로 구분합니다. 이동 값은 `Main.Instance.Input.GetMove(playerIndex)`에서 읽고, 상호작용은 `Interact` Command로 들어와 Handler가 `PlayerInteractedEvent`를 Flow에 넣습니다. 상호작용 동작(`PlayerUnit.Interact`)은 비어 있습니다.
+- 플레이어 상태는 `GameDataSystem.Players`(`PlayerData`: 형태 Id, 강화 레벨)에 있습니다. 형태와 프랍 표, 방 패배 변신 일정은 `Data/FormCatalog.cs`에 있습니다(프로토타입 표 그대로).
+- 형태: 1P 검, 2P 지팡이에서 시작합니다. 방마다 프랍 5개(소유 1P/2P/공용, 능력)가 있고, 패배나 마녀의 저주로 그중 하나로 바뀝니다. 형태는 외형과 판정을 함께 바꿉니다.
+- 외형 모델은 `Assets/Resources/Forms/<형태 Id>.obj`(프로토타입 메시를 OBJ로 추출, 높이 1로 정규화)입니다. 기본 무기는 플레이어 프리팹의 원래 도형을 씁니다.
+- 플레이어 프리팹은 `Assets/Resources/Prefabs/Player1`, `Player2`입니다. 칸마다 두 명씩 생성되고, 형태가 바뀌면 `Units.RefreshAppearance()`로 모든 칸에 적용합니다.
+- 방 맵에는 `PropSpot`(PropKey = 형태 Id)만 두고, 생성할 때 그 자리에 `Resources/Forms` 모델을 놓습니다. 아케이드는 형태가 바뀌지 않습니다(검, 지팡이 고정).
 - 키를 바꿀 때는 `GameInputBindings.cs`만 고칩니다. 다른 곳에 키 경로를 쓰지 않습니다.
-- 프랍 프리팹은 `Assets/Resources/Props`에 있고 루트의 `PropObject.CanTransformInto`로 변신 가능 여부를 구분합니다. 미니게임 맵에는 `PropSpot`(PropKey = 프랍 프리팹 이름)만 두고, 생성할 때 그 자리에 프랍을 만듭니다.
-- 변신은 외형(메시, 머티리얼, 크기, 색)만 바꿉니다. 플레이어별 변신 상태는 `Units.PropKeys`에 남아 런이 끝날 때까지 유지되고, 새로 생성되는 유닛에도 적용됩니다. 처음으로 돌아갈 때 원래 외형으로 되돌립니다.
 
 코드 규칙은 다음과 같습니다.
 

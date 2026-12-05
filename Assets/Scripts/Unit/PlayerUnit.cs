@@ -1,66 +1,49 @@
 using UnityEngine;
 
-// 플레이어 유닛 프리팹의 루트 컴포넌트. 프레임 처리는 GameUnitSystem.Tick에서 호출한다.
+// 플레이어 유닛 프리팹의 루트 컴포넌트. 위치는 미니게임 규칙이 정하고 GameUnitHelper가 Place로 옮긴다.
+// 프랍으로 바뀌면 자기 메시를 숨기고 Resources/Forms의 모델을 자식으로 붙인다.
 public sealed class PlayerUnit : MonoBehaviour
 {
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
-    // 임시값. DECISIONS.md 「임시값」 참고
-    public float MoveSpeed = 5f;
     public Color BodyColor = Color.white;
+    // 바닥에서 프리팹 기준점까지의 높이. 캡슐은 1, 큐브는 0.5
+    public float HeightOffset = 1f;
+    // 프랍 모델(높이 1로 정규화됨)의 크기 배율. 임시값
+    public float FormScale = 1.4f;
 
     public int PlayerIndex;
 
-    private MeshFilter _meshFilter;
     private MeshRenderer _renderer;
-    private Mesh _originalMesh;
-    private Material[] _originalMaterials;
-    private Vector3 _originalScale;
+    private GameObject _form;
 
     public void Initialize(int playerIndex)
     {
         PlayerIndex = playerIndex;
-
-        _meshFilter = GetComponent<MeshFilter>();
         _renderer = GetComponent<MeshRenderer>();
-        _originalMesh = _meshFilter != null ? _meshFilter.sharedMesh : null;
-        _originalMaterials = _renderer != null ? _renderer.sharedMaterials : null;
-        _originalScale = transform.localScale;
-
         SetColor(BodyColor);
     }
 
-    // onGround면 바닥 평면(XZ), 아니면 화면 평면(XY)에서 움직인다. 입력의 위쪽이 +Y 또는 +Z다.
-    public void Move(float x, float y, bool onGround, float deltaTime)
+    // position은 바닥 위의 발 위치다.
+    public void Place(Vector3 position)
     {
-        Vector3 direction = onGround ? new Vector3(x, 0f, y) : new Vector3(x, y, 0f);
-        transform.position += direction * (MoveSpeed * deltaTime);
+        transform.position = position + Vector3.up * HeightOffset;
     }
 
-    // 상호작용 동작은 미니게임이 정해지면 채운다. 로그는 입력 확인용이다.
-    public void Interact()
+    // model이 null이면 원래 외형으로 되돌린다.
+    public void ApplyForm(GameObject model)
     {
-        Debug.Log(name + " 상호작용", this);
-    }
+        if (_form != null) Destroy(_form);
+        _form = null;
 
-    // 외형만 프랍으로 바꾼다. 이동과 상호작용은 그대로다.
-    public void ApplyProp(PropObject prop)
-    {
-        MeshFilter propMesh = prop.GetComponent<MeshFilter>();
-        MeshRenderer propRenderer = prop.GetComponent<MeshRenderer>();
+        if (_renderer != null) _renderer.enabled = model == null;
+        if (model == null) return;
 
-        if (_meshFilter != null && propMesh != null) _meshFilter.sharedMesh = propMesh.sharedMesh;
-        if (_renderer != null && propRenderer != null) _renderer.sharedMaterials = propRenderer.sharedMaterials;
-        transform.localScale = prop.transform.localScale;
-        SetColor(prop.Tint);
-    }
-
-    public void ResetBody()
-    {
-        if (_meshFilter != null) _meshFilter.sharedMesh = _originalMesh;
-        if (_renderer != null && _originalMaterials != null) _renderer.sharedMaterials = _originalMaterials;
-        transform.localScale = _originalScale;
-        SetColor(BodyColor);
+        _form = Instantiate(model, transform);
+        _form.name = model.name;
+        _form.transform.localPosition = Vector3.down * HeightOffset / Mathf.Max(0.0001f, transform.localScale.y);
+        _form.transform.localRotation = Quaternion.identity;
+        _form.transform.localScale = Vector3.one * FormScale / Mathf.Max(0.0001f, transform.localScale.y);
     }
 
     // 공유 머티리얼을 건드리지 않도록 프로퍼티 블록으로 색을 바꾼다.

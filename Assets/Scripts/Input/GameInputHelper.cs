@@ -17,7 +17,10 @@ public sealed class GameInputHelper
     private InputAction _debugFailure;
     private InputAction[] _moves;
     private InputAction[] _interacts;
-    private Action<InputAction.CallbackContext>[] _interactCallbacks;
+    private InputAction[] _auxPlus;
+    private InputAction[] _auxMinus;
+    private InputAction[] _item1;
+    private InputAction[] _item2;
 
     public void Initialize(ICommandQueue queue)
     {
@@ -74,7 +77,10 @@ public sealed class GameInputHelper
         int count = GameInputBindings.PlayerCount;
         _moves = new InputAction[count];
         _interacts = new InputAction[count];
-        _interactCallbacks = new Action<InputAction.CallbackContext>[count];
+        _auxPlus = new InputAction[count];
+        _auxMinus = new InputAction[count];
+        _item1 = new InputAction[count];
+        _item2 = new InputAction[count];
 
         for (int i = 0; i < count; i++)
         {
@@ -93,16 +99,49 @@ public sealed class GameInputHelper
             InputAction interact = new InputAction(prefix + "Interact", InputActionType.Button);
             AddBindings(interact, binding.Interact);
 
-            int playerIndex = i;
-            _interactCallbacks[i] = context => OnInteract(playerIndex);
-            interact.performed += _interactCallbacks[i];
-
             move.Enable();
             interact.Enable();
 
             _moves[i] = move;
             _interacts[i] = interact;
+            _auxPlus[i] = CreatePlayerButton(prefix + "AuxPlus", binding.AuxPlus);
+            _auxMinus[i] = CreatePlayerButton(prefix + "AuxMinus", binding.AuxMinus);
+            _item1[i] = CreatePlayerButton(prefix + "Item1", binding.Item1);
+            _item2[i] = CreatePlayerButton(prefix + "Item2", binding.Item2);
         }
+    }
+
+    // 바인딩이 하나도 없으면 null
+    private static InputAction CreatePlayerButton(string name, string[] paths)
+    {
+        InputAction action = new InputAction(name, InputActionType.Button);
+        AddBindings(action, paths);
+        if (action.bindings.Count == 0)
+        {
+            action.Dispose();
+            return null;
+        }
+
+        action.Enable();
+        return action;
+    }
+
+    private static bool Pressed(InputAction action)
+    {
+        return action != null && action.WasPressedThisFrame();
+    }
+
+    private static bool Down(InputAction action)
+    {
+        return action != null && action.IsPressed();
+    }
+
+    private static void DisposePlayerButton(InputAction action)
+    {
+        if (action == null) return;
+
+        action.Disable();
+        action.Dispose();
     }
 
     private static void AddCompositeParts(InputActionSetupExtensions.CompositeSyntax composite, string part, string[] paths)
@@ -164,6 +203,15 @@ public sealed class GameInputHelper
 
         for (int i = 0; i < _moves.Length; i++)
         {
+            InputAction interact = _interacts[i];
+            if (interact != null)
+            {
+                input.SetButtons(i, interact.WasPressedThisFrame(), interact.IsPressed(), interact.WasReleasedThisFrame());
+            }
+
+            float aux = (Down(_auxPlus[i]) ? 1f : 0f) - (Down(_auxMinus[i]) ? 1f : 0f);
+            input.SetExtras(i, aux, Pressed(_auxPlus[i]), Pressed(_auxMinus[i]), Pressed(_item1[i]), Pressed(_item2[i]));
+
             if (_moves[i] == null) continue;
 
             Vector2 value = _moves[i].ReadValue<Vector2>();
@@ -174,17 +222,6 @@ public sealed class GameInputHelper
                 Movement = new MovementInput { X = value.x, Y = value.y }
             });
         }
-    }
-
-    private void OnInteract(int playerIndex)
-    {
-        if (_queue == null || !Application.isFocused) return;
-
-        _queue.Enqueue(new GameInputCommand
-        {
-            Type = GameInputCommandType.Interact,
-            PlayerIndex = playerIndex
-        });
     }
 
     private void OnMenu(InputAction.CallbackContext context)
@@ -200,7 +237,6 @@ public sealed class GameInputHelper
             {
                 if (_interacts[i] != null)
                 {
-                    _interacts[i].performed -= _interactCallbacks[i];
                     _interacts[i].Disable();
                     _interacts[i].Dispose();
                 }
@@ -210,6 +246,11 @@ public sealed class GameInputHelper
                     _moves[i].Disable();
                     _moves[i].Dispose();
                 }
+
+                DisposePlayerButton(_auxPlus[i]);
+                DisposePlayerButton(_auxMinus[i]);
+                DisposePlayerButton(_item1[i]);
+                DisposePlayerButton(_item2[i]);
             }
         }
 
@@ -219,7 +260,10 @@ public sealed class GameInputHelper
         _debugFailure = null;
         _moves = null;
         _interacts = null;
-        _interactCallbacks = null;
+        _auxPlus = null;
+        _auxMinus = null;
+        _item1 = null;
+        _item2 = null;
 
         if (_menu != null)
         {

@@ -8,6 +8,12 @@ public sealed class PlayerInputBinding
     public string[] Left;
     public string[] Right;
     public string[] Interact;
+    // 보조 축. 1P는 광차 1인칭 구간의 속도(E 가속 / Q 감속), 2P는 선로 전환(K 다음 선로 / I 이전 선로)
+    public string[] AuxPlus;
+    public string[] AuxMinus;
+    // 아케이드 공동 소모품. 1 = 도깨비 돋보기, 2 = 서리 모래시계
+    public string[] Item1;
+    public string[] Item2;
 }
 
 public static class GameInputBindings
@@ -22,7 +28,11 @@ public static class GameInputBindings
             Down = new[] { "<Keyboard>/s" },
             Left = new[] { "<Keyboard>/a" },
             Right = new[] { "<Keyboard>/d" },
-            Interact = new[] { "<Keyboard>/q" }
+            Interact = new[] { "<Keyboard>/space" },
+            AuxPlus = new[] { "<Keyboard>/e" },
+            AuxMinus = new[] { "<Keyboard>/q" },
+            Item1 = new[] { "<Keyboard>/1", "<Keyboard>/numpad1" },
+            Item2 = new[] { "<Keyboard>/2", "<Keyboard>/numpad2" }
         },
 
         // 2P
@@ -32,7 +42,11 @@ public static class GameInputBindings
             Down = new[] { "<Keyboard>/downArrow" },
             Left = new[] { "<Keyboard>/leftArrow" },
             Right = new[] { "<Keyboard>/rightArrow" },
-            Interact = new[] { "<Keyboard>/enter" }
+            Interact = new[] { "<Keyboard>/enter", "<Keyboard>/numpadEnter" },
+            AuxPlus = new[] { "<Keyboard>/k", "<Keyboard>/pageDown" },
+            AuxMinus = new[] { "<Keyboard>/i", "<Keyboard>/pageUp" },
+            Item1 = new string[0],
+            Item2 = new string[0]
         }
     };
 

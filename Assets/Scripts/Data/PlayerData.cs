@@ -1,15 +1,40 @@
 using System;
 
-// 팩토리 등록 예시용 런타임 데이터. 필드는 게임 규칙이 정해지면 채운다.
+// 플레이어 한 명의 런 상태: 형태(무기 또는 프랍)와 강화 레벨
 public sealed class PlayerData : IGameDataObject
 {
     private readonly Guid _id;
     private Action<Guid> _onDestroyed;
 
+    public int PlayerIndex;
+    public string FormId;
+    // 0 ~ FormCatalog.MaxLevel
+    public int Level;
+
     public PlayerData(Guid id, Action<Guid> onDestroyed)
     {
         _id = id;
         _onDestroyed = onDestroyed;
+    }
+
+    public FormDefinition Form => FormCatalog.Get(FormId);
+
+    // 기본 무기로 되돌리고 강화를 없앤다.
+    public void ResetForm()
+    {
+        FormId = FormCatalog.BaseForms[PlayerIndex].Id;
+        Level = 0;
+    }
+
+    public void SetForm(string formId, bool keepLevel)
+    {
+        FormId = formId;
+        if (!keepLevel) Level = 0;
+    }
+
+    public void Upgrade()
+    {
+        if (Level < FormCatalog.MaxLevel) Level++;
     }
 
     public Guid GetId()

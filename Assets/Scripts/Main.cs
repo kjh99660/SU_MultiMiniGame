@@ -7,6 +7,9 @@ public sealed class Main : MonoBehaviour
 {
     public static Main Instance;
 
+    [Tooltip("플레이를 시작할 때 진행할 모드. 캠페인 또는 아케이드")]
+    public GameMode Mode = GameMode.Campaign;
+
     public GameDataSystem Data;
     public GameFlowSystem Flow;
     private GameSceneSystem _scene;

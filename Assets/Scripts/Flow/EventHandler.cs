@@ -4,12 +4,30 @@
 // - 처리 메서드는 private void Handle(이벤트타입 e) 형태로 쓴다. GameFlowSystem이 Main.Awake 초기화 때 리플렉션으로 연결한다.
 // - 이벤트 타입 하나에 Handle 메서드 하나. 처리 메서드가 없는 이벤트는 초기화 때 오류 로그로 알린다.
 // - 처리 중에는 새 이벤트를 발행하지 않는다. GameFlowSystem.Enqueue가 거부한다.
-//   이어지는 일이 필요하면 상태만 바꾸고, 다음 이벤트는 하위 객체(RunFlow, WitchHouse, TransitionFlow)의 Tick이 발행하게 한다.
+//   이어지는 일이 필요하면 상태만 바꾸고, 다음 이벤트는 하위 객체(RunFlow, WitchHouse, TransitionFlow, SequenceFlow)의 Tick이 발행하게 한다.
 // - 여러 Handle에서 같이 쓰는 처리는 이 파일 아래쪽의 private 메서드로 둔다.
+//
+// 캠페인 흐름 (프로토타입 HTML 기준)
+// 미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계
+// - 방 성공: 두 플레이어 강화 +1(최대 3) → 다음 방
+// - 방 패배(시간 초과 포함): 마녀가 방마다 정해진 한 명을 프랍으로 바꾼다(강화 0) → 다음 방
+// - 마녀의 회전 결계 승리: 승리 연출 → 처음부터 새 캠페인
+// - 마녀의 회전 결계 패배: 패배 장면 → 처음(광산)부터. 방별 패배 횟수는 유지
+//
+// 아케이드 흐름 (GameMode.Arcade, 진행 규칙은 ArcadeFlow)
+// - 시작: 원정 준비 → 컷씬 → 관문(또는 최종전) 배치 → ArcadeFlow가 소개, 카운트다운, 플레이, 결과
+// - 관문 결과(MinigameFinished)는 ArcadeFlow.CloseResult로 넘긴다. 돌파 보상, 상점, 이벤트, 재도전은 ArcadeFlow가 진행한다.
+// - 다음 관문이 필요하면 ArcadeRoomRequested → 컷씬
 //
 // 클래스 이름이 EventHandler가 아닌 이유: System.EventHandler와 이름이 겹쳐 using System이 있는 파일에서 모호해진다.
 public sealed class FlowEventHandler
 {
+    private static readonly string[][] WitchLines =
+    {
+        new[] { "너무 쉬운가?", "다른 게임으로!" },
+        new[] { "제법인데? 그럼 이건 어때?", "리버스 인외!" }
+    };
+
     private readonly GameFlowSystem _flow;
 
     public FlowEventHandler(GameFlowSystem flow)
@@ -19,52 +37,70 @@ public sealed class FlowEventHandler
 
     private RunFlow Run => _flow.Run;
 
-    // 런을 처음부터 시작한다. 프랍 변신은 다음 단계를 만들 때 되돌린다.
+    // 게임을 처음부터 시작한다. 형태와 강화는 기본으로 되돌린다. 모드는 이때 Main에서 읽는다.
     private void Handle(RunStartRequestedEvent e)
     {
+        _flow.Mode = Main.Instance.Mode;
+        Main.Instance.Data.ResetPlayers();
+        if (_flow.Mode == GameMode.Arcade)
+        {
+            Run.StageIndex = 0;
+            _flow.Arcade.Start(_flow.Random);
+            _flow.Stages.Log("아케이드 원정 시작 · " + _flow.Arcade.Route[0].Name + " → " + _flow.Arcade.Route[1].Name + " → " + _flow.Arcade.Route[2].Name + " → 마녀의 역류");
+            BeginTransition();
+            return;
+        }
+
+        if (!e.KeepLosses) Run.ResetLosses();
         Run.StageIndex = 0;
-        Run.ResetAppearanceOnLoad = true;
         BeginTransition();
     }
 
     // 화면이 가려진 동안 이전 단계를 정리하고 다음 단계를 만든다.
-    // 일반 진행은 미니게임 하나를 전체 화면으로, 마녀의 집은 세 미니게임을 3분할로 놓는다.
+    // 방은 맵 하나를 전체 화면으로, 마녀의 회전 결계는 세 구역을 만들고 정면 구역만 비춘다.
     private void Handle(TransitionCoveredEvent e)
     {
         if (_flow.Phase != GamePhase.Transitioning) return;
 
         ClearStage();
 
-        if (Run.ResetAppearanceOnLoad)
+        if (_flow.Mode == GameMode.Arcade)
         {
-            Run.ResetAppearanceOnLoad = false;
-            Main.Instance.Units.ResetAppearance();
+            ArcadeFlow arcade = _flow.Arcade;
+            StageInfo stage = _flow.Stages.Spawn(arcade.IsBoss ? ArcadeFlow.BossRoom : ArcadeFlow.StageRoom, 0);
+            if (!stage.IsValid) return;
+
+            Main.Instance.Units.SpawnPlayers(0);
+            Run.AddSlot(arcade.CreateRule(), stage);
+            Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+            return;
         }
 
         if (!Run.IsBoss)
         {
-            if (!SpawnSlot(Run.StageIndex, 0, false, out StageInfo info)) return;
+            RuleContext context = CreateContext(RunFlow.RoomNeeded, false, Main.Instance.Data.GetFormIds());
+            if (!SpawnSlot(Run.StageIndex, 0, 0, context, out StageInfo info)) return;
 
+            Run.TimeLeft = Run.GetRule(0).Duration;
             Main.Instance.Camera.ShowSingle(info.View, info.Origin);
-            _flow.Stages.Log((Run.StageIndex + 1) + "번째 미니게임: " + info.Name);
+            _flow.Stages.Log((Run.StageIndex + 1) + "번째 방: " + Run.GetRule(0).Name + " · " + Run.TimeLeft + "초");
             return;
         }
 
-        CameraViewType[] views = new CameraViewType[RunFlow.MinigameCount];
-        WorldPosition[] origins = new WorldPosition[RunFlow.MinigameCount];
-        for (int i = 0; i < RunFlow.MinigameCount; i++)
+        // 결계 구역은 형태와 상관없이 기본 무기와 강화 레벨로 판정한다.
+        string[] weapons = { FormCatalog.SwordId, FormCatalog.WandId };
+        for (int i = 0; i < RunFlow.RoomCount; i++)
         {
-            if (!SpawnSlot(i, i, true, out StageInfo info)) return;
-
-            views[i] = info.View;
-            origins[i] = info.Origin;
+            RuleContext context = CreateContext(RunFlow.BossNeeded, true, weapons);
+            if (!SpawnSlot(i, i, _flow.Witch.PickMode(), context, out _)) return;
         }
 
-        Main.Instance.Camera.ShowSplit(views, origins);
-        _flow.Stages.Log("마녀의 집: " + _flow.Witch.Duration + "초 버티기");
+        StageInfo front = Run.GetStage(0);
+        Main.Instance.Camera.ShowSingle(front.View, front.Origin);
+        _flow.Stages.Log("마녀의 회전 결계: " + WitchHouse.Duration + "초 안에 구역마다 " + RunFlow.BossNeeded + "번씩 성공하기");
     }
 
-    // 컷씬이 열리면 게임플레이를 시작한다. 마녀의 집은 마녀가 첫 칸을 가리키며 시작한다.
+    // 컷씬이 열리면 게임플레이를 시작한다. 마녀의 회전 결계는 정면 구역 카운트다운부터 시작한다.
     private void Handle(TransitionOpenedEvent e)
     {
         if (_flow.Phase != GamePhase.Transitioning) return;
@@ -76,111 +112,208 @@ public sealed class FlowEventHandler
             return;
         }
 
-        if (Run.IsBoss)
+        _flow.Phase = GamePhase.Playing;
+        if (_flow.Mode == GameMode.Arcade)
         {
-            _flow.Witch.Begin();
-            PointWitch(_flow.Witch.PickTarget(-1));
-        }
-        else
-        {
-            Run.ActiveSlot = 0;
+            Run.ActiveSlot = -1;
+            _flow.Arcade.BeginRoom(_flow);
+            return;
         }
 
-        _flow.Phase = GamePhase.Playing;
+        Run.ActiveSlot = 0;
+        if (Run.IsBoss) _flow.Witch.Begin();
     }
 
-    // 입력을 받는 미니게임의 결과만 처리한다.
+    // 방 결과: 성공은 강화 연출, 패배는 마녀의 변신 연출로 이어진다.
     private void Handle(MinigameFinishedEvent e)
     {
-        if (!_flow.IsPlaying || e.Slot != Run.ActiveSlot) return;
+        if (!_flow.IsPlaying) return;
 
-        FinishMinigame(e.Result);
+        if (_flow.Mode == GameMode.Arcade)
+        {
+            _flow.Arcade.CloseResult(e.Result);
+            return;
+        }
+
+        if (Run.IsBoss) return;
+
+        FinishRoom(e.Result);
     }
 
     private void Handle(DebugMinigameResultEvent e)
     {
-        if (!_flow.IsPlaying || Run.ActiveSlot < 0) return;
+        if (!_flow.IsPlaying) return;
 
-        FinishMinigame(e.Result);
+        if (_flow.Mode == GameMode.Arcade) _flow.Arcade.Force(e.Result);
+        else if (Run.IsBoss) _flow.Witch.Force(e.Result);
+        else FinishRoom(e.Result);
     }
 
-    // 마녀가 가리킨 칸으로 입력과 진행을 옮긴다.
-    private void Handle(WitchPointedEvent e)
+    // 연출이 형태를 바꿀 시점
+    private void Handle(SequenceBoundEvent e)
+    {
+        if (_flow.Phase != GamePhase.Sequence) return;
+
+        GameDataSystem data = Main.Instance.Data;
+        if (e.Kind == SequenceKind.Upgrade)
+        {
+            for (int i = 0; i < data.Players.Length; i++) data.Players[i].Upgrade();
+            _flow.Stages.Log("강화! 1P +" + data.Players[0].Level + " · 2P +" + data.Players[1].Level);
+            return;
+        }
+
+        if (e.Kind == SequenceKind.FailureSpell && Run.PendingPlayer >= 0)
+        {
+            data.Players[Run.PendingPlayer].SetForm(Run.PendingForm, false);
+            Main.Instance.Units.RefreshAppearance();
+            _flow.Stages.Log("리버스 인외! " + (Run.PendingPlayer + 1) + "P가 " + data.Players[Run.PendingPlayer].Form.Name + "(으)로 바뀌었어요");
+            Run.PendingPlayer = -1;
+            Run.PendingForm = null;
+        }
+    }
+
+    // 연출이 끝나면 다음 단계로
+    private void Handle(SequenceFinishedEvent e)
+    {
+        if (_flow.Phase != GamePhase.Sequence) return;
+
+        switch (e.Kind)
+        {
+            case SequenceKind.Upgrade:
+            case SequenceKind.FailureSpell:
+                Run.StageIndex++;
+                BeginTransition();
+                return;
+
+            case SequenceKind.Defeat:
+                RestartCampaign(true);
+                return;
+
+            case SequenceKind.Victory:
+                RestartCampaign(false);
+                return;
+        }
+    }
+
+    // 결계가 돌아 새 구역이 정면에 왔다. 입력과 카메라를 그 구역으로 옮긴다.
+    private void Handle(WitchSectorEnteredEvent e)
     {
         if (!_flow.IsPlaying || !Run.IsBoss) return;
 
-        PointWitch(e.Slot);
+        Main.Instance.Input.ClearGameplay();
+        Run.ActiveSlot = e.Sector;
+        StageInfo stage = Run.GetStage(e.Sector);
+        Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+        _flow.Stages.Log("정면 구역: " + RunFlow.StageNames[e.Sector] + " · " + _flow.Witch.Status(Run));
     }
 
-    // 마녀의 집을 버텼다. 런을 마치고 처음으로 돌아간다.
-    private void Handle(BossTimeUpEvent e)
+    // 마녀의 대사. 표시 UI가 생기면 여기서 띄운다.
+    private void Handle(WitchTalkEvent e)
+    {
+        if (!Run.IsBoss) return;
+
+        _flow.Stages.Log("마녀: " + WitchLines[(int)e.Kind][e.Step]);
+    }
+
+    // 저주가 걸렸다. 강화 레벨은 유지한다.
+    private void Handle(WitchCurseBoundEvent e)
+    {
+        if (!Run.IsBoss || e.Player < 0 || string.IsNullOrEmpty(e.FormId)) return;
+
+        PlayerData player = Main.Instance.Data.Players[e.Player];
+        player.SetForm(e.FormId, true);
+        Main.Instance.Units.RefreshAppearance();
+        _flow.Stages.Log((e.Player + 1) + "P가 " + player.Form.Name + "(으)로 바뀌었어요 (강화 +" + player.Level + " 유지)");
+    }
+
+    // 마녀의 회전 결계 결과
+    private void Handle(BossFinishedEvent e)
     {
         if (!_flow.IsPlaying || !Run.IsBoss) return;
 
-        _flow.Stages.Log("마녀의 집 승리. 처음으로 돌아갑니다");
-        Run.StageIndex = 0;
-        Run.ResetAppearanceOnLoad = true;
+        _flow.Stages.Log(e.Won ? "결계 돌파!" : "시간 초과. 결계 돌파 실패");
+        BeginSequence(e.Won ? SequenceKind.Victory : SequenceKind.Defeat);
+    }
+
+    // 아케이드: 다음 관문(재도전 포함)이나 최종전으로
+    private void Handle(ArcadeRoomRequestedEvent e)
+    {
+        if (!_flow.IsPlaying || _flow.Mode != GameMode.Arcade) return;
+
         BeginTransition();
-    }
-
-    // 입력을 받는 칸의 유닛과 규칙에만 전달한다.
-    private void Handle(PlayerInteractedEvent e)
-    {
-        int slot = Run.ActiveSlot;
-        if (!_flow.IsPlaying || slot < 0) return;
-
-        Main.Instance.Units.Interact(slot, e.PlayerIndex);
-        Run.Interact(slot, e.PlayerIndex);
     }
 
     // ---- 공통 처리 ----
 
-    // 미니게임 성공: 다음 미니게임으로. 마녀의 집에서는 그 칸만 다시 시작한다.
-    // 미니게임 패배: 프랍으로 바뀌고 다음 미니게임으로. 마녀의 집에서는 마녀의 집 처음부터.
-    private void FinishMinigame(MinigameResult result)
+    private void FinishRoom(MinigameResult result)
     {
-        int slot = Run.ActiveSlot;
-
         if (result == MinigameResult.Success)
         {
-            if (Run.IsBoss)
-            {
-                Run.RestartRule(slot);
-                return;
-            }
-
-            _flow.Stages.Log((Run.StageIndex + 1) + "번째 미니게임 성공");
-            Run.StageIndex++;
-            BeginTransition();
+            _flow.Stages.Log(RunFlow.StageNames[Run.StageIndex] + " 성공");
+            BeginSequence(SequenceKind.Upgrade);
             return;
         }
 
-        if (result == MinigameResult.Failure)
-        {
-            _flow.Stages.Log(Run.IsBoss ? "마녀의 집 패배. 처음부터 다시" : (Run.StageIndex + 1) + "번째 미니게임 패배");
-            TransformPlayers(slot);
+        if (result != MinigameResult.Failure) return;
 
-            if (!Run.IsBoss) Run.StageIndex++;
-            BeginTransition();
-        }
+        int room = Run.StageIndex;
+        int player = FormCatalog.Failures[room].Player;
+        string current = Main.Instance.Data.Players[player].FormId;
+        Run.PendingPlayer = player;
+        Run.PendingForm = FormCatalog.PickFailureForm(room, current, Run.Losses[room]);
+        Run.Losses[room]++;
+
+        _flow.Stages.Log(RunFlow.StageNames[room] + " 실패 · 마녀: 둘이 손발이 영 안 맞는군. 어디, 누굴 벌줄까?");
+        BeginSequence(SequenceKind.FailureSpell);
+    }
+
+    // 게임플레이를 멈추고 연출을 재생한다. 이후는 SequenceBound, SequenceFinished 이벤트가 이어 간다.
+    private void BeginSequence(SequenceKind kind)
+    {
+        _flow.Witch.Stop();
+        Run.ActiveSlot = -1;
+        _flow.Phase = GamePhase.Sequence;
+        _flow.Sequence.Play(kind);
     }
 
     // 게임플레이를 멈추고 컷씬을 시작한다. 이후는 TransitionCovered, TransitionOpened 이벤트가 이어 간다.
     private void BeginTransition()
     {
         _flow.Witch.Stop();
+        _flow.Sequence.Stop();
         Run.ActiveSlot = -1;
         _flow.Phase = GamePhase.Transitioning;
         _flow.Transition.Play();
     }
 
-    private bool SpawnSlot(int minigameIndex, int slot, bool bossMode, out StageInfo info)
+    // 처리 중에는 이벤트를 발행할 수 없으므로 RunStartRequested 처리와 같은 일을 직접 한다.
+    private void RestartCampaign(bool keepLosses)
     {
-        info = _flow.Stages.Spawn(minigameIndex, slot);
+        Main.Instance.Data.ResetPlayers();
+        if (!keepLosses) Run.ResetLosses();
+        Run.StageIndex = 0;
+        BeginTransition();
+    }
+
+    private RuleContext CreateContext(int needed, bool boss, string[] formIds)
+    {
+        return new RuleContext
+        {
+            FormIds = formIds,
+            Levels = Main.Instance.Data.GetLevels(),
+            Needed = needed,
+            Boss = boss,
+            Seed = _flow.Random.Next()
+        };
+    }
+
+    private bool SpawnSlot(int room, int slot, int mode, RuleContext context, out StageInfo info)
+    {
+        info = _flow.Stages.Spawn(room, slot);
         if (!info.IsValid) return false;
 
-        Main.Instance.Units.SpawnPlayers(slot, info.Spawns);
-        Run.AddSlot(info, bossMode);
+        Main.Instance.Units.SpawnPlayers(slot);
+        Run.AddSlot(RunFlow.CreateRule(room, mode, context), info);
         return true;
     }
 
@@ -189,26 +322,5 @@ public sealed class FlowEventHandler
         Main.Instance.Units.DespawnAll();
         _flow.Stages.DespawnAll();
         Run.Clear();
-    }
-
-    private void PointWitch(int slot)
-    {
-        Main.Instance.Input.ClearGameplay();
-        Run.ActiveSlot = slot;
-        Main.Instance.Camera.Highlight(slot);
-        _flow.Stages.Log("마녀가 " + (slot + 1) + "번 칸을 가리킵니다");
-    }
-
-    // 두 플레이어가 각자 그 칸의 변신 가능한 프랍 중 하나로 바뀐다. 런이 끝날 때까지 유지된다.
-    private void TransformPlayers(int slot)
-    {
-        System.Collections.Generic.List<string> keys = _flow.Stages.GetTransformablePropKeys(slot);
-        if (keys.Count == 0) return;
-
-        GameUnitSystem units = Main.Instance.Units;
-        for (int i = 0; i < units.PlayerCount; i++)
-        {
-            units.TransformInto(i, keys[_flow.Random.Next(keys.Count)]);
-        }
     }
 }

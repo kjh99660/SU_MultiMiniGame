@@ -4,9 +4,7 @@ using System.Collections.Generic;
 public enum GameInputCommandType
 {
     Move,
-    Interact,
     Menu,
-    DismissPopUp,
     // 개발용
     DebugMinigameSuccess,
     DebugMinigameFailure
@@ -18,10 +16,33 @@ public struct MovementInput
     public float Y;
 }
 
+// 한 플레이어의 이번 프레임 입력. 미니게임 규칙은 이 값만 읽는다.
+public struct PlayerInput
+{
+    public float X;
+    public float Y;
+    // 행동 키(1P SPACE, 2P ENTER)를 이번 프레임에 눌렀다.
+    public bool Action;
+    // 행동 키를 누르고 있다.
+    public bool Held;
+    // 행동 키를 이번 프레임에 뗐다.
+    public bool Release;
+    // 보조 축(-1 ~ 1). 1P 광차 1인칭 속도, 2P 선로 전환
+    public float Aux;
+    // 보조 축 키를 이번 프레임에 눌렀다.
+    public bool AuxPlus;
+    public bool AuxMinus;
+    // 공동 소모품 키를 이번 프레임에 눌렀다.
+    public bool Item1;
+    public bool Item2;
+
+    public bool HasAny => X != 0f || Y != 0f || Action || Held || Release || Aux != 0f || AuxPlus || AuxMinus || Item1 || Item2;
+}
+
 public struct GameInputCommand
 {
     public GameInputCommandType Type;
-    // Move와 Interact에서만 쓴다. 0 = 1P, 1 = 2P
+    // Move에서만 쓴다. 0 = 1P, 1 = 2P
     public int PlayerIndex;
     public MovementInput Movement;
 }
@@ -37,12 +58,15 @@ public sealed class GameInputSystem : ICommandQueue
     public GameInputHelper Source;
     // 플레이어 번호별 이동 값. 게임플레이 중이 아니면 0
     public MovementInput[] Moves;
+    // 플레이어 번호별 이번 프레임 입력. 게임플레이 중이 아니면 비어 있다.
+    public PlayerInput[] Players;
     public bool MenuRequested;
 
     private readonly Queue<GameInputCommand> _commands = new Queue<GameInputCommand>();
     private GameInputCommandHandler _handler;
     private MovementInput[] _latestMoves;
     private bool[] _moveQueued;
+    private PlayerInput[] _buttons;
 
     public int PlayerCount => Moves == null ? 0 : Moves.Length;
 
@@ -54,6 +78,8 @@ public sealed class GameInputSystem : ICommandQueue
         Moves = new MovementInput[count];
         _latestMoves = new MovementInput[count];
         _moveQueued = new bool[count];
+        Players = new PlayerInput[count];
+        _buttons = new PlayerInput[count];
 
         _handler = new GameInputCommandHandler();
         _handler.Initialize();
@@ -64,11 +90,33 @@ public sealed class GameInputSystem : ICommandQueue
         IsInitialized = true;
     }
 
-    public MovementInput GetMove(int playerIndex)
+    public PlayerInput GetPlayer(int playerIndex)
     {
         if (!IsValidPlayer(playerIndex)) return default;
 
-        return Moves[playerIndex];
+        return Players[playerIndex];
+    }
+
+    // GameInputHelper가 매 프레임 행동 키 상태를 넣는다.
+    public void SetButtons(int playerIndex, bool pressed, bool held, bool released)
+    {
+        if (!IsValidPlayer(playerIndex)) return;
+
+        _buttons[playerIndex].Action = pressed;
+        _buttons[playerIndex].Held = held;
+        _buttons[playerIndex].Release = released;
+    }
+
+    // GameInputHelper가 매 프레임 보조 축과 소모품 키 상태를 넣는다.
+    public void SetExtras(int playerIndex, float aux, bool auxPlus, bool auxMinus, bool item1, bool item2)
+    {
+        if (!IsValidPlayer(playerIndex)) return;
+
+        _buttons[playerIndex].Aux = aux;
+        _buttons[playerIndex].AuxPlus = auxPlus;
+        _buttons[playerIndex].AuxMinus = auxMinus;
+        _buttons[playerIndex].Item1 = item1;
+        _buttons[playerIndex].Item2 = item2;
     }
 
     private bool IsValidPlayer(int playerIndex)
@@ -88,8 +136,7 @@ public sealed class GameInputSystem : ICommandQueue
     {
         if (_handler == null) return;
 
-        bool isGameplay = command.Type == GameInputCommandType.Move || command.Type == GameInputCommandType.Interact;
-        if (isGameplay && !IsValidPlayer(command.PlayerIndex)) return;
+        if (command.Type == GameInputCommandType.Move && !IsValidPlayer(command.PlayerIndex)) return;
 
         if (command.Type == GameInputCommandType.Move)
         {
@@ -140,6 +187,20 @@ public sealed class GameInputSystem : ICommandQueue
 
             _handler.Execute(command);
         }
+
+        bool gameplay = _handler.CanUseGameplay();
+        for (int i = 0; i < Players.Length; i++)
+        {
+            if (!gameplay)
+            {
+                Players[i] = default;
+                continue;
+            }
+
+            Players[i] = _buttons[i];
+            Players[i].X = Moves[i].X;
+            Players[i].Y = Moves[i].Y;
+        }
     }
 
     private void ResetMoves()
@@ -151,6 +212,8 @@ public sealed class GameInputSystem : ICommandQueue
             _moveQueued[i] = false;
             _latestMoves[i] = default;
             Moves[i] = default;
+            Players[i] = default;
+            _buttons[i] = default;
         }
     }
 
@@ -162,7 +225,6 @@ public sealed class GameInputSystem : ICommandQueue
         {
             GameInputCommand command = _commands.Dequeue();
             if (command.Type == GameInputCommandType.Move) continue;
-            if (command.Type == GameInputCommandType.Interact) continue;
 
             _commands.Enqueue(command);
         }
