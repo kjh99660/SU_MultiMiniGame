@@ -38,6 +38,8 @@ public sealed class WitchHouse
     private const float CommandDuration = 1.22f;
     // HellDemoTransform3D.timeline
     private const float SpellStart = 0.72f;
+    private const float SpellCast = 1.04f;
+    private const float SpellImpact = 1.34f;
     private const float SpellBind = 4.05f;
     private const float SpellDuration = 5.4f;
 
@@ -77,6 +79,9 @@ public sealed class WitchHouse
     private int _spellAt;
 
     private MinigameResult _forced;
+    // 효과음용: 카운트다운 숫자, 완료 횟수
+    private int _countShown;
+    private int _doneHeard;
 
     public WitchHouse(Random random)
     {
@@ -110,6 +115,13 @@ public sealed class WitchHouse
         _spellAt = 1 + _random.Next(3);
         _endTime = 0f;
         _forced = MinigameResult.None;
+        _countShown = 0;
+        _doneHeard = 0;
+    }
+
+    private static void Play(string sound)
+    {
+        Main.Instance.Audio.Play(sound);
     }
 
     public void Stop()
@@ -190,6 +202,14 @@ public sealed class WitchHouse
 
             case WitchPhase.Countdown:
                 _countdownLeft = Math.Max(0f, _countdownLeft - Math.Min(deltaTime, 0.5f));
+                int count = (int)Math.Ceiling(_countdownLeft);
+                if (count > 0 && count != _countShown)
+                {
+                    _countShown = count;
+                    Play(SoundId.Count);
+                    Main.Instance.UI.Feed.ShowBanner(count.ToString(), BannerTone.Normal, 0.9f);
+                }
+
                 if (_countdownLeft <= 0f) EnterActive(run, p1, p2);
                 return;
 
@@ -198,7 +218,7 @@ public sealed class WitchHouse
                 _closeProgress = Math.Min(1f, _closeProgress + deltaTime / CloseDuration);
                 if (_closeProgress < 1f || _spellActive) return;
 
-                if (TotalDone(run) >= TotalNeeded(run)) Phase = WitchPhase.Finishing;
+                if (TotalDone(run) >= TotalNeeded(run)) EnterFinishing();
                 else StartTurn(run, flow);
                 return;
         }
@@ -224,6 +244,13 @@ public sealed class WitchHouse
             TimeLeft = Math.Max(0f, TimeLeft - deltaTime);
             _visitTime += deltaTime;
             rule.Tick(step, a, b);
+        }
+
+        int done = TotalDone(run);
+        if (done > _doneHeard)
+        {
+            _doneHeard = done;
+            Play(SoundId.Coin);
         }
 
         AdvanceSpell(deltaTime, flow);
@@ -277,6 +304,9 @@ public sealed class WitchHouse
     private void EnterActive(RunFlow run, PlayerInput p1, PlayerInput p2)
     {
         Phase = WitchPhase.Active;
+        _countShown = 0;
+        Play(SoundId.Go);
+        Main.Instance.UI.Feed.ShowBanner("시작!", BannerTone.Normal, 0.8f);
         _visitTime = 0f;
         IMinigameRule rule = run.GetRule(Sector);
         _visitUnits = rule != null ? rule.Complete : 0;
@@ -345,7 +375,7 @@ public sealed class WitchHouse
             int destination = TurnDestination(run);
             if (destination < 0)
             {
-                Phase = WitchPhase.Finishing;
+                EnterFinishing();
                 return;
             }
 
@@ -357,6 +387,15 @@ public sealed class WitchHouse
         _turnTo = _talkTo;
         _turnProgress = 0f;
         Phase = WitchPhase.Turn;
+        // 프로토타입: 다음 칸(+1)으로 돌면 turnLeft
+        bool forward = (_turnTo - _turnFrom + RunFlow.RoomCount) % RunFlow.RoomCount == 1;
+        Play(forward ? SoundId.TurnLeft : SoundId.TurnRight);
+    }
+
+    private void EnterFinishing()
+    {
+        Phase = WitchPhase.Finishing;
+        Play(SoundId.WardBreak);
     }
 
     private void StartClosing(RunFlow run, GameFlowSystem flow)
@@ -370,6 +409,7 @@ public sealed class WitchHouse
 
         Phase = WitchPhase.Closing;
         _closeProgress = 0f;
+        Play(SoundId.CartShut);
     }
 
     private bool SpellReady(RunFlow run)
@@ -398,6 +438,7 @@ public sealed class WitchHouse
         }
 
         _spellActive = form != null;
+        if (_spellActive) Play(SoundId.WitchCurse);
         _spellPlayer = player;
         _spellForm = form;
         _spellTime = SpellStart;
@@ -434,6 +475,9 @@ public sealed class WitchHouse
 
         float before = _spellTime;
         _spellTime = Math.Min(SpellDuration, _spellTime + deltaTime);
+        if (before < SpellCast && _spellTime >= SpellCast) Play(SoundId.Spell);
+        if (before < SpellImpact && _spellTime >= SpellImpact) Play(SoundId.Hit);
+        if (before < SpellBind && _spellTime >= SpellBind) Play(SoundId.Note(2));
         if (before < SpellBind && _spellTime >= SpellBind)
         {
             flow.Enqueue(new WitchCurseBoundEvent { Player = _spellPlayer, FormId = _spellForm });

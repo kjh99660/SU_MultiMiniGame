@@ -41,6 +41,12 @@ public sealed class GameFlowSystem
     private FlowEventHandler _eventHandler;
     private bool _isProcessing;
     private readonly List<RuleMarker> _markers = new List<RuleMarker>();
+    private readonly List<RuleVisual> _visuals = new List<RuleVisual>();
+    private readonly List<RuleArrow> _arrows = new List<RuleArrow>();
+    private readonly List<RuleHitbox> _hitboxes = new List<RuleHitbox>();
+    private readonly List<string> _sounds = new List<string>();
+    private IMinigameRule _soundRule;
+    private int _soundComplete;
     private string _lastHint;
 
     public bool IsPlaying => IsInitialized && Phase == GamePhase.Playing;
@@ -130,10 +136,13 @@ public sealed class GameFlowSystem
         if (!IsInitialized) return;
         if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Sequence && Phase != GamePhase.Playing) return;
 
+        // ESC 일시정지: 진행, 컷씬, 연출이 모두 멈춘다. 쌓인 이벤트는 다시 열린 뒤 처리한다.
+        if (Main.Instance.UI.IsMenuOpen) return;
+
         Transition.Tick(deltaTime, this);
         if (Phase == GamePhase.Sequence) Sequence.Tick(deltaTime, this);
 
-        if (Phase == GamePhase.Playing && !Main.Instance.UI.IsMenuOpen)
+        if (Phase == GamePhase.Playing)
         {
             GameInputSystem input = Main.Instance.Input;
             PlayerInput p1 = input.GetPlayer(0);
@@ -141,11 +150,66 @@ public sealed class GameFlowSystem
 
             if (Mode == GameMode.Arcade) Arcade.Tick(deltaTime, p1, p2, this);
             else if (Run.IsBoss) Witch.Tick(deltaTime, Run, p1, p2, Main.Instance.Data.GetFormIds(), this);
+            else if (Run.Briefing) TickBrief(deltaTime, p1, p2);
             else Run.TickRoom(deltaTime, this, p1, p2);
         }
 
         ProcessEvents();
         PlaceActors();
+        PlaySounds();
+    }
+
+    // 입력을 받는 칸 규칙의 효과음과 광차 바퀴 소리를 낸다. 다른 칸에 쌓인 소리는 버린다.
+    // 캠페인 방은 완료 횟수가 오르면 대장간 hit, 지하 감옥 door(프로토타입 진행 소리). 결계에서는 WitchHouse가 coin을 낸다.
+    private void PlaySounds()
+    {
+        GameAudioSystem audio = Main.Instance.Audio;
+        float wheels = 0f;
+        int active = Phase == GamePhase.Playing ? (Mode == GameMode.Campaign && Run.IsBoss ? Witch.Sector : Run.ActiveSlot) : -1;
+
+        for (int slot = 0; slot < Run.SlotCount; slot++)
+        {
+            if (!(Run.GetRule(slot) is IRuleSounds source)) continue;
+
+            _sounds.Clear();
+            source.DrainSounds(_sounds);
+            if (slot != active) continue;
+
+            for (int i = 0; i < _sounds.Count; i++) audio.Play(_sounds[i]);
+            wheels = source.Wheels * (Run.IsBoss ? 0.78f : 1f);
+        }
+
+        audio.SetWheels(wheels);
+
+        IMinigameRule rule = Mode == GameMode.Campaign && !Run.IsBoss ? Run.GetRule(0) : null;
+        if (rule != _soundRule)
+        {
+            _soundRule = rule;
+            _soundComplete = rule != null ? rule.Complete : 0;
+        }
+
+        if (rule == null || rule.Complete <= _soundComplete) return;
+
+        _soundComplete = rule.Complete;
+        if (Phase != GamePhase.Playing || rule.Complete >= rule.Needed) return;
+        if (Run.StageIndex == 1) audio.Play(SoundId.Hit);
+        else if (Run.StageIndex == 2) audio.Play(SoundId.Door);
+    }
+
+    // 방 소개 카드: 행동 키(0.3초 뒤부터)나 카드가 사라지면 시작한다. 그동안 방은 멈춰 있다.
+    private void TickBrief(float deltaTime, PlayerInput p1, PlayerInput p2)
+    {
+        UIFeed feed = Main.Instance.UI.Feed;
+        Run.BriefAge += deltaTime;
+        bool skip = Run.BriefAge > 0.3f && (p1.Action || p2.Action);
+        if (feed.IntroVisible && !skip) return;
+
+        Run.Briefing = false;
+        feed.HideIntro();
+        feed.ShowBanner("시작!", BannerTone.Normal, 0.9f);
+        Main.Instance.Audio.Play(SoundId.Go);
+        // 시작을 누른 키는 방에 넘기지 않는다.
+        Main.Instance.Input.ClearGameplay();
     }
 
     // 규칙이 가진 액터 위치로 유닛을 옮기고, 입력을 받는 칸의 자리 표시를 그린다.
@@ -165,9 +229,27 @@ public sealed class GameFlowSystem
             _markers.Clear();
             if (slot == Run.ActiveSlot && Phase == GamePhase.Playing) rule.GetMarkers(_markers);
             Stages.ShowMarkers(slot, origin, _markers);
+
+            // 3D 오브젝트는 연출 중에도 보인다(방이 멈춘 모습 그대로).
+            _visuals.Clear();
+            _arrows.Clear();
+            _hitboxes.Clear();
+            if (rule is IRuleVisuals visuals)
+            {
+                visuals.GetVisuals(_visuals);
+                if (slot == Run.ActiveSlot && Phase == GamePhase.Playing && !Run.Briefing)
+                {
+                    visuals.GetArrows(_arrows);
+                    visuals.GetHitboxes(_hitboxes);
+                }
+            }
+
+            Stages.ShowVisuals(slot, origin, _visuals);
+            Stages.ShowArrows(slot, origin, _arrows);
+            Stages.ShowHitboxes(slot, origin, _hitboxes);
         }
 
-        IMinigameRule active = Phase == GamePhase.Playing ? Run.GetRule(Run.ActiveSlot) : null;
+        IMinigameRule active = Phase == GamePhase.Playing && !Run.Briefing ? Run.GetRule(Run.ActiveSlot) : null;
         string hint = active?.Hint;
         if (hint != null && hint != _lastHint)
         {
@@ -218,6 +300,7 @@ public sealed class GameFlowSystem
         Sequence.Stop();
         Witch.Stop();
         Arcade.Stop();
+        Main.Instance.Audio.Stop();
         Main.Instance.Units.DespawnAll();
         Stages.DespawnAll();
         Run.Clear();

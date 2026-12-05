@@ -3,11 +3,11 @@ using System.Collections.Generic;
 
 // 미친 폭주 광차 규칙. 프로토타입 HTML의 HellRunawayCart(makeSimulation)를 옮겼다.
 // 두 사람이 같은 광차를 탄다. 1P W/S 속도, SPACE 도약(틈 앞)과 베기(고블린, 해골 방패). 2P ←→ 선로 전환, ENTER 마법(유령, 해골)
-// 방: 광차에 올라탄 뒤 선로 → 습격 → 절정(1인칭 조준, CartCrossfire) → 제동 구간을 지나 정차선에서 S를 유지해 멈추면 성공. 체력 4, 116초
-// 절정 구간 조작: 1P W/S 조준 높이, E/Q 속도, SPACE 베기. 2P 방향키 조준, I/K 선로 전환, ENTER 사격
+// 방: 광차에 올라탄 뒤 선로 → 습격 → 절정(1인칭 조준, CartCrossfire) → 제동 구간에서 광차가 스스로 감속해 정차선에 멈추면 성공. 체력 4, 86초
+// 절정 구간 조작: 1P W/S(또는 E/Q) 속도, SPACE 베기(사거리 안). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
 // 결계 구역(trial): 짧은 코스를 2번 통과. 전 선로 틈을 도약으로 넘어야 1회로 친다. 체력 3, 체력이 다 되면 코스를 다시 시작. 1인칭 조준 없음
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 자리 표시로 그린다.
-public sealed class CartRule : IMinigameRule
+public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals
 {
     private const float GapRadius = 2.07f;
     private const float JumpLanding = 0.55f;
@@ -33,10 +33,27 @@ public sealed class CartRule : IMinigameRule
     private const float LaneSpacing = 1.5f;
     private const float CartZ = -2.4f;
     private const float AheadScale = 0.2f;
-    // 1인칭 조준 화면을 광차 앞 바닥에 펼쳐 그린다. 화면 x 0~1 → 폭, 화면 y 0(위)~1(아래) → 먼 쪽~가까운 쪽
+    // 1인칭 조준 구간의 3D 배치. 표적은 실제 거리만큼 광차 앞에, 화면 좌우(x)만큼 옆에 선다.
+    // 화면 x 0~1 → 폭 AimWidth, 앞 거리 → AimNear + 거리 × AimDistance. 화면 y(높이)는 쓰지 않는다.
     private const float AimWidth = 6f;
-    private const float AimNear = 1.2f;
-    private const float AimDepth = 4.5f;
+    private const float AimNear = 0.9f;
+    private const float AimDistance = 0.14f;
+    // 3D 모델(Resources/Visuals, 프로토타입 메시) 배치. 임시값
+    private const float ModelScale = 0.55f;
+    // 광차 바닥(타는 사람의 발) 높이, 도약 높이, 선로 전환 홉 높이
+    private const float CartFloor = 0.45f;
+    private const float JumpHeight = 1.1f;
+    private const float HopHeight = 0.3f;
+    private const float HopDuration = 0.30f;
+    // 선로 모델 한 칸의 길이(3.36 × ModelScale)
+    private const float RailLength = 1.848f;
+    private const float BurstTime = 0.35f;
+    // 1P 베기 연출: 칼날 궤적이 보이는 시간, 내딛는 시간과 거리
+    private const float SlashTime = 0.26f;
+    private const float LungeTime = 0.3f;
+    private const float LungeDistance = 0.5f;
+    // 궤적은 이 각도(도)에서 반대쪽까지 휘두른다.
+    private const float SlashSweep = 55f;
 
     private static readonly float[,] Tunes =
     {
@@ -47,6 +64,12 @@ public sealed class CartRule : IMinigameRule
     };
 
     private static readonly string[] TrialNames = { "광차 제동과 도약", "유령 선로", "해골 수문장" };
+    private static readonly string[] TrialVerbs =
+    {
+        "끊어진 선로 앞에서 SPACE 표지가 밝아질 때 도약하세요.",
+        "광차로 틈을 뛰어넘고, 2P가 유령을 물리치세요.",
+        "광차로 틈을 뛰어넘고, 방패와 해골을 차례로 무너뜨리세요."
+    };
 
     private enum HazardType
     {
@@ -108,7 +131,36 @@ public sealed class CartRule : IMinigameRule
         public int TargetId = -1;
         public float FromAt;
         public float ToAt;
+        public float FromLane;
+        public float ToLane;
+        // 이 공격이 맞혔다(히트박스를 금색으로)
+        public bool Hit;
     }
+
+    // 부서짐 효과(선로 번호, 거리, 나이)
+    private sealed class Burst
+    {
+        public float Lane;
+        public float At;
+        public float Age;
+    }
+
+    private readonly List<Burst> _bursts = new List<Burst>();
+
+    // 광차와 부딪힌 위험물. Model이 있으면 튕겨 나가는 모습을 그린다.
+    private sealed class Crash
+    {
+        public string Model;
+        public float Lane;
+        public float Side;
+        public float Age;
+    }
+
+    private const float CrashTime = 0.6f;
+    private const float ShakeTime = 0.45f;
+    private readonly List<Crash> _crashes = new List<Crash>();
+    // 부딪힌 뒤 광차가 흔들리는 남은 시간
+    private float _shake;
 
     private readonly Random _random;
     private readonly bool _trial;
@@ -135,6 +187,9 @@ public sealed class CartRule : IMinigameRule
 
     private List<Hazard> _hazards;
     private readonly CartCrossfire _crossfire;
+    private readonly List<string> _sounds = new List<string>();
+    // 선로를 바꾼 뒤 착지까지 남은 시간(프로토타입 hopDuration 0.30초)
+    private float _hopTime;
     private int _nextId;
     private Phase _phase;
     private float _phaseTime;
@@ -156,11 +211,6 @@ public sealed class CartRule : IMinigameRule
     private string _reason = "";
     private float _lastP2X;
 
-    private int _brakeLane;
-    private float _brakeHold;
-    private bool _brakeHit;
-    private const float BrakeRequired = 0.65f;
-    private const float BrakeSpeed = 4.10f;
 
     public CartRule(int mode, RuleContext context)
     {
@@ -187,7 +237,6 @@ public sealed class CartRule : IMinigameRule
 
         _length = _baseLength;
         _hp = _maxHp;
-        _brakeLane = _trial ? 1 : _random.Next(3);
         _hazards = Route(0);
         if (!_trial) _crossfire = new CartCrossfire(_random, _melee, _blade, _wand);
 
@@ -210,7 +259,21 @@ public sealed class CartRule : IMinigameRule
     }
 
     public string Name => "미친 폭주 광차" + (_trial ? " · " + TrialNames[_mode] : "");
-    public float Duration => _trial ? 84f : 116f;
+    // 방 제한시간: 프로토타입 116초에서 30초 줄임(2026-12-05 결정)
+    public float Duration => _trial ? 84f : 86f;
+
+    public string Verb => _trial ? TrialVerbs[_mode] : "같은 광차를 몰아 틈을 건너고, 힘을 합쳐 해골 수문장을 뚫으세요. 마지막엔 광차가 알아서 멈춰요.";
+    public string Sword => _trial ? "1P   W·S 속도  ·  SPACE 베기와 도약" : "1P   W·S 속도  ·  SPACE 베기와 도약   (절정: 사거리 안 적을 SPACE)";
+    public string Wand => _trial ? "2P   ←→ 선로 바꾸기  ·  ENTER 마법" : "2P   ←→ 선로 바꾸기  ·  ENTER 마법   (절정: ←→ 조준, I·K 선로)";
+
+    // 프로토타입: 결과가 나오면 바퀴 소리를 끈다.
+    public float Wheels => _phase == Phase.Rails || _phase == Phase.Ambush || _phase == Phase.Climax || _phase == Phase.Braking ? _speed / _max : 0f;
+
+    public void DrainSounds(List<string> sounds)
+    {
+        sounds.AddRange(_sounds);
+        _sounds.Clear();
+    }
     public int Complete { get; private set; }
     public int Needed { get; private set; }
     public int ActorCount => 2;
@@ -223,14 +286,14 @@ public sealed class CartRule : IMinigameRule
             switch (_phase)
             {
                 case Phase.Boarding: return "두 사람 모두 광차에 타요 (이동해서 자리로)" + hp;
-                case Phase.Braking: return "1P S 유지로 정차 · 2P 정차선 선로로" + hp;
+                case Phase.Braking: return "제동 중 · 정차선까지 자동 정차" + hp;
                 case Phase.Resolving: return (_result ? "정차 성공" : _reason == "timeout" ? "시간 초과" : "광차 파손") + hp;
             }
 
             if (Cockpit)
             {
-                string aim1 = _crossfire.Aim[0].Ready ? "1P 지금 SPACE 베기!" : "1P W/S 조준 · E/Q 속도";
-                string aim2 = _crossfire.Aim[1].Ready ? "2P 지금 ENTER 사격!" : "2P 방향키 조준 · I/K 선로";
+                string aim1 = _crossfire.Aim[0].Ready ? "1P 지금 SPACE 베기!" : "1P W/S 속도 · 사거리에 들어오면 SPACE";
+                string aim2 = _crossfire.Aim[1].Ready ? "2P 지금 ENTER 사격!" : "2P ←→ 조준 · I/K 선로";
                 string goal = _crossfire.GoalCleared ? "수문장 격파" : "격파 " + _crossfire.DefeatedCount + "/" + _crossfire.Targets.Count;
                 return aim1 + " · " + aim2 + " · " + goal + hp;
             }
@@ -405,6 +468,7 @@ public sealed class CartRule : IMinigameRule
         if (_hp <= 0) return;
 
         _hp--;
+        _sounds.Add(SoundId.CartHit);
         if (_boost > 0f)
         {
             _speed = Math.Max(0f, _speed - _boost);
@@ -423,6 +487,11 @@ public sealed class CartRule : IMinigameRule
         _boost = Math.Max(0f, _boost - deltaTime * BoostDecay);
         _laneWait = Math.Max(0f, _laneWait - deltaTime);
         for (int i = 0; i < 2; i++) _cooldown[i] = Math.Max(0f, _cooldown[i] - deltaTime);
+        for (int i = 0; i < _bursts.Count; i++) _bursts[i].Age += deltaTime;
+        _bursts.RemoveAll(burst => burst.Age >= BurstTime);
+        for (int i = 0; i < _crashes.Count; i++) _crashes[i].Age += deltaTime;
+        _crashes.RemoveAll(crash => crash.Age >= CrashTime);
+        _shake = Math.Max(0f, _shake - deltaTime);
 
         if (_phase == Phase.Resolving)
         {
@@ -499,11 +568,7 @@ public sealed class CartRule : IMinigameRule
             }
         }
 
-        if (_boarded[0] && _boarded[1])
-        {
-            _phase = Phase.Rails;
-            _phaseTime = 0f;
-        }
+        if (_boarded[0] && _boarded[1]) SetPhase(Phase.Rails);
     }
 
     private Hazard[] Targets()
@@ -533,9 +598,12 @@ public sealed class CartRule : IMinigameRule
             enemy.Role = 0;
             enemy.Lane = enemy.SecondLane;
             enemy.Lanes = enemy.Mandatory ? AllLanes : new[] { enemy.Lane };
+            _sounds.Add(SoundId.CartShield);
             return;
         }
 
+        _sounds.Add(SoundId.CartBreak);
+        _bursts.Add(new Burst { Lane = enemy.Lane, At = enemy.At });
         enemy.Status = HazardStatus.Broken;
         enemy.Armed = false;
         Boost();
@@ -554,6 +622,7 @@ public sealed class CartRule : IMinigameRule
             Hazard enemy = wanted[i];
             if (enemy != null) enemy.Pending = true;
 
+            _sounds.Add(i == 0 ? SoundId.CartSwing : SoundId.CartBolt);
             if (i == 0)
             {
                 _combat[0] = new Attack { Duration = 0.51f, TargetId = enemy != null ? enemy.Id : -1 };
@@ -569,6 +638,8 @@ public sealed class CartRule : IMinigameRule
                     Flight = true,
                     FromAt = fromAt,
                     ToAt = toAt,
+                    FromLane = _lane,
+                    ToLane = enemy != null ? enemy.Lane : _lane,
                     Duration = Math.Max(0.10f, (toAt - fromAt) / speed),
                     TargetId = enemy != null ? enemy.Id : -1
                 };
@@ -589,6 +660,7 @@ public sealed class CartRule : IMinigameRule
                 if (valid && enemy.Ahead <= _melee && enemy.Ahead >= -0.12f && Math.Abs(enemy.Lane - _lane) <= _laneHit)
                 {
                     swipe.Done = true;
+                    swipe.Hit = true;
                     Impact(enemy);
                 }
                 else if (!valid || swipe.Age >= 0.44f)
@@ -614,7 +686,11 @@ public sealed class CartRule : IMinigameRule
                 bolt.Flight = false;
                 bolt.Done = true;
                 if (enemy != null) enemy.Pending = false;
-                if (enemy != null && Attackable(enemy) && enemy.Role == 1) Impact(enemy);
+                if (enemy != null && Attackable(enemy) && enemy.Role == 1)
+                {
+                    bolt.Hit = true;
+                    Impact(enemy);
+                }
             }
         }
 
@@ -626,7 +702,14 @@ public sealed class CartRule : IMinigameRule
         int intent = previous ? -1 : nextEdge ? 1 : Math.Sign(axis);
         if (intent != 0 && (previous || nextEdge || _laneWait <= 0f))
         {
-            _targetLane = Math.Max(0, Math.Min(2, _targetLane + intent));
+            int next = Math.Max(0, Math.Min(2, _targetLane + intent));
+            if (next != _targetLane)
+            {
+                _sounds.Add(SoundId.CartSwitch);
+                _hopTime = 0.30f;
+            }
+
+            _targetLane = next;
             _laneWait = 0.31f;
         }
 
@@ -674,6 +757,7 @@ public sealed class CartRule : IMinigameRule
 
         _jumpTarget = pit;
         _jumpAge = 0f;
+        _sounds.Add(SoundId.CartJump);
         return true;
     }
 
@@ -689,6 +773,7 @@ public sealed class CartRule : IMinigameRule
         _jump = (0.70f + 0.30f * (float)Math.Sin(across * Math.PI)) * rise * (1f - Ease(landing));
         if (landing >= 1f)
         {
+            _sounds.Add(SoundId.CartLand);
             _jumpTarget = -1;
             _jumpAge = 0f;
         }
@@ -719,6 +804,7 @@ public sealed class CartRule : IMinigameRule
                 if (previous < far && Occupies(hazard, _lane) && !jumped)
                 {
                     hazard.Status = HazardStatus.Hit;
+                    Collide(null, _lane);
                     Damage();
                 }
                 else if (next >= far)
@@ -737,6 +823,7 @@ public sealed class CartRule : IMinigameRule
                 if (hazard.Status != HazardStatus.Engaged)
                 {
                     hazard.Status = HazardStatus.Engaged;
+                    Collide(null, hazard.Lane);
                     Damage();
                 }
 
@@ -765,6 +852,7 @@ public sealed class CartRule : IMinigameRule
             else
             {
                 hazard.Status = HazardStatus.Broken;
+                Collide(HazardModel(hazard), lane);
                 Damage();
             }
         }
@@ -796,25 +884,14 @@ public sealed class CartRule : IMinigameRule
         return false;
     }
 
-    private void Braking(float deltaTime, int accelerate)
+    // 제동 구간은 입력 없이 자동으로 감속하고, 정차선에 닿으면 바로 성공
+    private void Braking()
     {
-        bool close = _length - _distance <= 18f;
-        bool aligned = Math.Abs(_lane - _brakeLane) < 0.42f;
-        _brakeHold = close && aligned && accelerate < 0 && _speed <= BrakeSpeed ? Math.Min(BrakeRequired, _brakeHold + deltaTime) : 0f;
         if (_distance < _length) return;
 
         _distance = _length;
-        if (_brakeHold >= BrakeRequired)
-        {
-            Finish(true, "stopped");
-        }
-        else if (!_brakeHit)
-        {
-            _brakeHit = true;
-            Damage();
-        }
-
-        _speed = Math.Min(_speed, Minimum * 0.43f);
+        _speed = 0f;
+        Finish(true, "stopped");
     }
 
     private bool Cockpit => _crossfire != null && _phase == Phase.Climax;
@@ -824,15 +901,24 @@ public sealed class CartRule : IMinigameRule
     {
         bool cockpit = Cockpit;
         bool jumping = !cockpit && BeginJump(p1);
-        int accelerate = cockpit ? Math.Sign(p1.Aux) : Math.Sign(p1.Y);
-        bool settling = _phase == Phase.Braking && _brakeHold >= BrakeRequired;
-        float brakeSpeed = settling ? RuleMath.Clamp((_length - _distance) * 0.58f, 1.25f, Minimum) : Minimum;
-        float bonus = _phase == Phase.Braking ? 0f : _boost;
-        float target = accelerate < 0 ? brakeSpeed : (accelerate > 0 ? _max : _cruise) + bonus;
+        // 절정 구간도 W/S로 속도를 바꾼다(높이 조준이 없어서). E/Q도 그대로 쓴다.
+        int accelerate = cockpit && p1.Y == 0f ? Math.Sign(p1.Aux) : Math.Sign(p1.Y);
+        bool braking = !_trial && _phase == Phase.Braking;
+        if (braking) accelerate = 0;
+        float bonus = braking ? 0f : _boost;
+        // 자동 제동: 남은 거리에 비례해 목표 속도를 낮춰 정차선에서 멈춘다
+        float target = braking ? RuleMath.Clamp((_length - _distance) * 0.58f, 1.25f, _cruise)
+            : accelerate < 0 ? Minimum : (accelerate > 0 ? _max : _cruise) + bonus;
         bool rolling = !_trial && _phase == Phase.Rails && _phaseTime <= 1.08f;
         float motor = rolling ? _cruise * Ease(_phaseTime / 1.08f) : target;
-        float rate = rolling ? 9.5f : accelerate != 0 || bonus > 0f && _speed < target ? _acceleration : 1.95f;
+        float rate = rolling ? 9.5f : braking || accelerate != 0 || bonus > 0f && _speed < target ? _acceleration : 1.95f;
         _speed = MoveToward(_speed, Math.Min(target, motor), deltaTime * rate);
+
+        if (_hopTime > 0f)
+        {
+            _hopTime -= deltaTime;
+            if (_hopTime <= 0f) _sounds.Add(SoundId.CartLand);
+        }
 
         float fromLane = _lane;
         bool leftEdge = p2.X < -0.5f && _lastP2X >= -0.5f;
@@ -882,7 +968,7 @@ public sealed class CartRule : IMinigameRule
             }
 
             if (_phase == Phase.Climax && _distance >= ClimaxLength) SetPhase(Phase.Braking);
-            if (_phase == Phase.Braking) Braking(deltaTime, accelerate);
+            if (_phase == Phase.Braking) Braking();
             if (_hp <= 0 && _phase != Phase.Resolving) Finish(false, "crash");
         }
 
@@ -900,14 +986,27 @@ public sealed class CartRule : IMinigameRule
         }
 
         _crossfire.Step(deltaTime, _distance, _speed, p1, p2);
+        _sounds.AddRange(_crossfire.Sounds);
+        _crossfire.Sounds.Clear();
         for (; _crossfire.Breaks > 0; _crossfire.Breaks--) Boost();
-        for (; _crossfire.Hits > 0; _crossfire.Hits--) Damage();
+        for (; _crossfire.Hits > 0; _crossfire.Hits--)
+        {
+            _shake = ShakeTime;
+            Damage();
+        }
     }
 
     private void SetPhase(Phase phase)
     {
         _phase = phase;
         _phaseTime = 0f;
+        switch (phase)
+        {
+            case Phase.Rails: _sounds.Add(SoundId.CartDepart); break;
+            case Phase.Ambush: _sounds.Add(SoundId.CartAmbush); break;
+            case Phase.Climax: _sounds.Add(SoundId.CartClimax); break;
+            case Phase.Braking: _sounds.Add(SoundId.CartBrake); break;
+        }
     }
 
     // ---- 좌표 ----
@@ -921,7 +1020,8 @@ public sealed class CartRule : IMinigameRule
     {
         if (!_boarded[index]) return new WorldPosition(_ax[index], 0f, CartZ + _az[index]);
 
-        return new WorldPosition(LaneX(_lane) + SeatX(index), _jump, CartZ + SeatZ);
+        float lunge = index == 0 ? Lunge() : 0f;
+        return new WorldPosition(LaneX(_lane) + Shake + SeatX(index), Lift + CartFloor, CartZ + SeatZ + lunge);
     }
 
     public void GetMarkers(List<RuleMarker> markers)
@@ -961,19 +1061,171 @@ public sealed class CartRule : IMinigameRule
             }
         }
 
-        if (!_trial && _phase == Phase.Braking)
-        {
-            float z = CartZ + (_length - _distance) * AheadScale;
-            markers.Add(new RuleMarker { Position = new WorldPosition(LaneX(_brakeLane), 0f, z), Radius = 0.6f, Player = -1, Active = true });
-        }
     }
 
-    private static WorldPosition AimPoint(float x, float y)
+    // 1인칭 화면 좌우(x)와 앞 거리를 규칙 좌표로. 높이는 고정값(판정에 높이가 없다)
+    private static WorldPosition AimWorld(float x, float ahead, float height)
     {
-        return new WorldPosition((x - 0.5f) * AimWidth, 0f, CartZ + AimNear + (1f - y) * AimDepth);
+        return new WorldPosition((x - 0.5f) * AimWidth, height, AimZ(ahead));
+    }
+
+    private static float AimZ(float ahead)
+    {
+        return CartZ + AimNear + Math.Max(0f, ahead) * AimDistance;
     }
 
     private void AimMarkers(List<RuleMarker> markers)
+    {
+        // 표적 바로 아래 바닥. 판정 범위는 히트박스(GetHitboxes)로 그린다.
+        List<CartCrossfire.Target> targets = _crossfire.Targets;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            CartCrossfire.Target target = targets[i];
+            if (!target.IsActive) continue;
+
+            WorldPosition point = AimWorld(target.WeakX, target.Ahead, 0f);
+            markers.Add(new RuleMarker
+            {
+                Position = new WorldPosition(point.X, 0f, point.Z),
+                Radius = target.Shielded ? 0.45f : 0.35f,
+                Player = target.Role,
+                Active = target.Armed
+            });
+        }
+    }
+
+    // ---- 3D 오브젝트 ----
+
+    // 광차가 뜬 높이: 도약 + 선로 전환 홉
+    private float Lift
+    {
+        get
+        {
+            float hop = _hopTime > 0f ? (float)Math.Sin(Math.PI * (1f - _hopTime / HopDuration)) * HopHeight : 0f;
+            return _jump * JumpHeight + hop;
+        }
+    }
+
+    private float AheadZ(float ahead)
+    {
+        return CartZ + ahead * AheadScale;
+    }
+
+    private static void Add(List<RuleVisual> visuals, string model, float x, float y, float z, float scale = ModelScale, float yaw = 0f, float pitch = 0f)
+    {
+        visuals.Add(new RuleVisual { Model = model, Position = new WorldPosition(x, y, z), Scale = scale, Yaw = yaw, Pitch = pitch });
+    }
+
+    public void GetVisuals(List<RuleVisual> visuals)
+    {
+        // 선로: 광차가 달린 거리만큼 뒤로 흐른다.
+        float offset = (-_distance * AheadScale) % RailLength;
+        if (offset < 0f) offset += RailLength;
+        for (int lane = 0; lane < 3; lane++)
+        {
+            for (float z = -4.2f + offset; z < 4.4f; z += RailLength) Add(visuals, "runaway_rail", LaneX(lane), 0.03f, z);
+        }
+
+        // 광차와 바퀴. 탄 두 사람은 유닛(GetActor)이 같은 높이로 따라온다.
+        float x = LaneX(_lane) + Shake;
+        float lift = Lift;
+        Add(visuals, "runaway_cart_body", x, lift, CartZ);
+        float spin = _distance * AheadScale / (0.31f * ModelScale) * 57.2958f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            for (int end = -1; end <= 1; end += 2)
+            {
+                Add(visuals, "runaway_wheel", x + side * 1.05f * ModelScale, lift + 0.31f * ModelScale, CartZ + end * 1.05f * ModelScale, ModelScale, side < 0 ? 180f : 0f, side < 0 ? -spin : spin);
+            }
+        }
+
+        if (Cockpit)
+        {
+            AimVisuals(visuals);
+            return;
+        }
+
+        // 위험물
+        for (int i = 0; i < _hazards.Count; i++)
+        {
+            Hazard hazard = _hazards[i];
+            if (Resolved(hazard) || hazard.Ahead > WarningRange + 2f || hazard.Ahead < -0.65f) continue;
+
+            float z = AheadZ(hazard.Ahead);
+            switch (hazard.Type)
+            {
+                case HazardType.Rock:
+                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_boulder", LaneX(hazard.Lanes[j]), 0f, z);
+                    break;
+                case HazardType.Pit:
+                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_broken_rail", LaneX(hazard.Lanes[j]), 0.05f, z);
+                    break;
+                case HazardType.Monster:
+                    Add(visuals, "runaway_monster", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
+                    break;
+                case HazardType.Ward:
+                    Add(visuals, "runaway_ward", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
+                    break;
+                default:
+                    Add(visuals, "runaway_skeleton", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
+                    if (hazard.Shielded) Add(visuals, "runaway_monster_shield", LaneX(hazard.Lane), 0.7f, z - 0.25f, ModelScale, 180f);
+                    break;
+            }
+        }
+
+        // 부딪혀 튕겨 나가는 위험물과 충돌 효과
+        for (int i = 0; i < _crashes.Count; i++)
+        {
+            Crash crash = _crashes[i];
+            float t = crash.Age / CrashTime;
+            float cx = LaneX(crash.Lane);
+            float cz = CartZ + 1.0f;
+            if (crash.Model != null)
+            {
+                Add(visuals, crash.Model, cx + crash.Side * t * 2.2f, (float)Math.Sin(Math.PI * t) * 1.6f, cz + t * 1.4f, ModelScale * (1f - 0.4f * t), 180f + crash.Side * t * 200f, -t * 420f);
+            }
+
+            if (crash.Age < BurstTime) Add(visuals, "weak_point", cx, 0.6f, cz - 0.2f, 0.4f + crash.Age / BurstTime * 1.2f, 180f);
+        }
+
+        // 1P 베기: 대상(없으면 사거리 앞) 쪽으로 칼날 궤적
+        Attack swipe = _combat[0];
+        if (swipe != null && swipe.Age < SlashTime)
+        {
+            Hazard enemy = Find(swipe.TargetId);
+            WorldPosition target = enemy != null
+                ? new WorldPosition(LaneX(enemy.Lane), 0.9f, AheadZ(enemy.Ahead))
+                : new WorldPosition(LaneX(_lane) + SeatX(0), 0.9f, AheadZ(_melee * 0.6f));
+            AddSlash(visuals, Chest(0), target, swipe.Age / SlashTime);
+        }
+
+        // 2P 마법탄
+        Attack bolt = _combat[1];
+        if (bolt != null && bolt.Flight)
+        {
+            float t = Math.Min(1f, bolt.Age / Math.Max(0.01f, bolt.Duration));
+            float at = bolt.FromAt + (bolt.ToAt - bolt.FromAt) * t;
+            float lane = bolt.FromLane + (bolt.ToLane - bolt.FromLane) * t;
+            Add(visuals, "wand_bolt", LaneX(lane), lift + 0.8f, AheadZ(at - _distance), 0.7f);
+        }
+
+        // 부서짐 효과
+        for (int i = 0; i < _bursts.Count; i++)
+        {
+            Burst burst = _bursts[i];
+            float grow = 0.3f + burst.Age / BurstTime * 0.9f;
+            Add(visuals, "weak_point", LaneX(burst.Lane), 0.7f, AheadZ(burst.At - _distance), grow, 180f);
+        }
+    }
+
+    // 표적 모델의 바닥 높이. 고블린·해골은 바닥, 유령은 조금 떠 있고, 화살은 허리 높이로 날아온다.
+    private static float ModelBase(CartCrossfire.TargetType type)
+    {
+        return type == CartCrossfire.TargetType.Ghost ? 0.3f : type == CartCrossfire.TargetType.Bolt ? 0.8f : 0f;
+    }
+
+    // 1인칭 구간: 표적은 실제 거리만큼 앞, 화면 좌우만큼 옆에 선다. 마법탄은 광차에서 표적 거리까지 날아간다.
+    private void AimVisuals(List<RuleVisual> visuals)
     {
         List<CartCrossfire.Target> targets = _crossfire.Targets;
         for (int i = 0; i < targets.Count; i++)
@@ -981,19 +1233,241 @@ public sealed class CartRule : IMinigameRule
             CartCrossfire.Target target = targets[i];
             if (!target.IsActive) continue;
 
-            markers.Add(new RuleMarker
+            WorldPosition weak = AimWorld(target.WeakX, target.Ahead, 0f);
+            float y = ModelBase(target.Type);
+            switch (target.Type)
             {
-                Position = AimPoint(target.WeakX, target.WeakY),
-                Radius = target.Shielded ? 0.45f : 0.35f,
-                Player = target.Role,
-                Active = target.Armed
-            });
+                case CartCrossfire.TargetType.Goblin:
+                    Add(visuals, "runaway_monster", weak.X, y, weak.Z, ModelScale, 180f);
+                    break;
+                case CartCrossfire.TargetType.Ghost:
+                    Add(visuals, "runaway_ward", weak.X, y, weak.Z, ModelScale, 180f);
+                    break;
+                case CartCrossfire.TargetType.Bolt:
+                    Add(visuals, "spectral_bolt", weak.X, y, weak.Z, 0.8f, 180f);
+                    break;
+                default:
+                    Add(visuals, "runaway_skeleton", weak.X, y, weak.Z, ModelScale, 180f);
+                    if (target.Shielded) Add(visuals, "runaway_monster_shield", weak.X, 0.7f, weak.Z - 0.25f, ModelScale, 180f);
+                    break;
+            }
         }
 
+        // 1P 베기: 사거리 쪽 앞을 크게 휘두른다.
+        IReadOnlyList<CartCrossfire.Strike> strikes = _crossfire.Strikes;
+        for (int i = 0; i < strikes.Count; i++)
+        {
+            CartCrossfire.Strike strike = strikes[i];
+            if (strike.Age >= SlashTime) continue;
+
+            AddSlash(visuals, Chest(0), AimWorld(0.5f, _crossfire.SlashRange * 0.7f, 0.9f), strike.Age / SlashTime);
+        }
+
+        // 2P 마법탄: 출발점(화면 0.68, 0.89, 광차 앞)에서 조준점까지. 깊이는 표적 거리(없으면 사거리)
+        IReadOnlyList<CartCrossfire.Shot> shots = _crossfire.Shots;
+        for (int i = 0; i < shots.Count; i++)
+        {
+            CartCrossfire.Shot shot = shots[i];
+            if (shot.Resolved) continue;
+
+            float t = Math.Min(1f, shot.Age / Math.Max(0.01f, shot.Duration));
+            float depth = shot.Target != null ? shot.Target.Ahead : _crossfire.WandRange;
+            WorldPosition from = AimWorld(CartCrossfire.ShotFromX, 0f, 0.8f);
+            WorldPosition to = AimWorld(shot.ToX, depth, 0.8f);
+            float x = from.X + (to.X - from.X) * t;
+            float y = from.Y + (to.Y - from.Y) * t;
+            float z = from.Z + (to.Z - from.Z) * t;
+            float yaw = (float)(Math.Atan2(to.X - from.X, to.Z - from.Z) * 57.2958);
+            Add(visuals, "wand_bolt", x, y, z, 0.7f, yaw);
+        }
+
+        for (int i = 0; i < _crossfire.Crashes.Count; i++)
+        {
+            CartCrossfire.Crash crash = _crossfire.Crashes[i];
+            float t = crash.Age / CartCrossfire.CrashTime;
+            WorldPosition point = AimWorld(crash.X, crash.Ahead, 0.7f);
+            float side = crash.X < 0.5f ? -1f : 1f;
+            if (crash.Fling) Add(visuals, AimModel(crash.Type), point.X + side * t * 2.2f, ModelBase(crash.Type) + (float)Math.Sin(Math.PI * t) * 1.6f, point.Z + t * 1.2f, ModelScale * (1f - 0.4f * t), 180f + side * t * 200f, -t * 420f);
+            if (crash.Age < CartCrossfire.BurstTime) Add(visuals, "weak_point", point.X, point.Y, point.Z, 0.4f + crash.Age / CartCrossfire.BurstTime * 1.2f, 180f);
+        }
+
+        for (int i = 0; i < _crossfire.Bursts.Count; i++)
+        {
+            CartCrossfire.Burst burst = _crossfire.Bursts[i];
+            float grow = 0.3f + burst.Age / CartCrossfire.BurstTime * 0.9f;
+            WorldPosition point = AimWorld(burst.X, burst.Ahead, 0.7f);
+            Add(visuals, "weak_point", point.X, point.Y, point.Z, grow, 180f);
+        }
+    }
+
+    // ---- 충돌 ----
+
+    // 광차가 부딪혔다. 광차가 흔들리고, model이 있으면 그 오브젝트가 튕겨 나간다.
+    private void Collide(string model, float lane)
+    {
+        _shake = ShakeTime;
+        float side = lane < 1f ? -1f : lane > 1f ? 1f : (_random.NextDouble() < 0.5 ? -1f : 1f);
+        _crashes.Add(new Crash { Model = model, Lane = lane, Side = side });
+    }
+
+    // 흔들림: 좌우로 빠르게 떨다가 잦아든다.
+    private float Shake => _shake > 0f ? (float)Math.Sin(_shake * 70f) * 0.12f * (_shake / ShakeTime) : 0f;
+
+    private static string HazardModel(Hazard hazard)
+    {
+        switch (hazard.Type)
+        {
+            case HazardType.Rock: return "runaway_boulder";
+            case HazardType.Monster: return "runaway_monster";
+            case HazardType.Ward: return "runaway_ward";
+            case HazardType.Skeleton: return "runaway_skeleton";
+            default: return null;
+        }
+    }
+
+    private static string AimModel(CartCrossfire.TargetType type)
+    {
+        switch (type)
+        {
+            case CartCrossfire.TargetType.Goblin: return "runaway_monster";
+            case CartCrossfire.TargetType.Ghost: return "runaway_ward";
+            case CartCrossfire.TargetType.Bolt: return "spectral_bolt";
+            default: return "runaway_skeleton";
+        }
+    }
+
+    // ---- 공격 대상 화살표 ----
+
+    private const float ArrowHeight = 0.9f;
+
+    // 1P·2P가 지금 공격할 수 있는 대상까지 화살표. 일반 주행은 선로에 맞춰 무장된 대상, 1인칭은 조준선에 걸린 대상
+    public void GetArrows(List<RuleArrow> arrows)
+    {
+        if (_phase == Phase.Boarding || _phase == Phase.Resolving || _phase == Phase.Won || _phase == Phase.Lost) return;
+
+        if (Cockpit)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                CartCrossfire.Reticle reticle = _crossfire.Aim[i];
+                CartCrossfire.Target target = reticle.Target;
+                if (target == null) continue;
+
+                WorldPosition point = AimWorld(target.WeakX, target.Ahead, ArrowHeight);
+                arrows.Add(new RuleArrow { From = Chest(i), To = point, Player = i, Ready = reticle.Ready });
+            }
+
+            return;
+        }
+
+        Hazard[] wanted = Targets();
         for (int i = 0; i < 2; i++)
         {
-            CartCrossfire.Reticle reticle = _crossfire.Aim[i];
-            markers.Add(new RuleMarker { Position = AimPoint(reticle.X, reticle.Y), Radius = 0.18f, Player = i, Active = reticle.Ready });
+            Hazard hazard = wanted[i];
+            if (hazard == null) continue;
+
+            WorldPosition to = new WorldPosition(LaneX(hazard.Lane), ArrowHeight, AheadZ(hazard.Ahead));
+            arrows.Add(new RuleArrow { From = Chest(i), To = to, Player = i, Ready = true });
+        }
+    }
+
+    private WorldPosition Chest(int player)
+    {
+        WorldPosition feet = GetActor(player);
+        return new WorldPosition(feet.X, feet.Y + 0.9f, feet.Z + 0.3f);
+    }
+
+    // ---- 1P 베기 연출 ----
+
+    // 칼날 궤적(GameRunHelper의 내장 모델 "@slash": 반지름 1, 앞(+z)을 중심으로 좌우 25도인 호).
+    // from에서 target 방향으로, 반지름은 target까지 거리. progress 0 → 1 동안 한쪽에서 반대쪽으로 휘두른다.
+    private static void AddSlash(List<RuleVisual> visuals, WorldPosition from, WorldPosition target, float progress)
+    {
+        float dx = target.X - from.X;
+        float dz = target.Z - from.Z;
+        float distance = (float)Math.Sqrt(dx * dx + dz * dz);
+        float radius = Math.Max(0.8f, Math.Min(3.2f, distance));
+        float yaw = (float)(Math.Atan2(dx, dz) * 57.2958) + SlashSweep * (2f * progress - 1f);
+        visuals.Add(new RuleVisual { Model = "@slash", Position = new WorldPosition(from.X, target.Y, from.Z), Scale = radius, Yaw = yaw });
+    }
+
+    // 1P가 베는 동안 앞으로 살짝 내딛는 거리
+    private float Lunge()
+    {
+        float age = -1f;
+        if (Cockpit)
+        {
+            IReadOnlyList<CartCrossfire.Strike> strikes = _crossfire.Strikes;
+            for (int i = 0; i < strikes.Count; i++)
+            {
+                if (age < 0f || strikes[i].Age < age) age = strikes[i].Age;
+            }
+        }
+        else if (_combat[0] != null)
+        {
+            age = _combat[0].Age;
+        }
+
+        if (age < 0f || age >= LungeTime) return 0f;
+
+        return (float)Math.Sin(Math.PI * age / LungeTime) * LungeDistance;
+    }
+
+    // ---- 공격 판정 범위(히트박스) ----
+
+    private const float HitboxShowTime = 0.35f;
+    // 판정에 높이가 없으므로 히트박스는 바닥에 납작한 사각형으로 그린다.
+    private const float HitboxFloor = 0.03f;
+
+    private static RuleHitbox Rect(float x0, float x1, float z0, float z1, int player, bool active)
+    {
+        return new RuleHitbox
+        {
+            Center = new WorldPosition((x0 + x1) * 0.5f, HitboxFloor, (z0 + z1) * 0.5f),
+            SizeX = Math.Abs(x1 - x0),
+            SizeY = 0f,
+            SizeZ = Math.Abs(z1 - z0),
+            Player = player,
+            Active = active
+        };
+    }
+
+    // 판정에 쓰는 실제 범위(바닥 평면: 좌우 × 앞 거리).
+    // 일반 주행: 공격하는 순간 보인다. 1P 베기는 지금 선로 ±_laneHit, 앞 -0.12 ~ _melee. 2P 마법은 쏜 선로 ± 허용폭, 앞 _reach까지(겨눈 대상에 날아간다)
+    // 1인칭: 늘 보인다. 1P는 화면 폭 전체 × 앞 SlashRange, 2P는 조준점 ± 급소 너비 × 앞 WandRange
+    public void GetHitboxes(List<RuleHitbox> hitboxes)
+    {
+        if (_phase == Phase.Boarding || _phase == Phase.Resolving || _phase == Phase.Won || _phase == Phase.Lost) return;
+
+        if (Cockpit)
+        {
+            bool striking = false;
+            IReadOnlyList<CartCrossfire.Strike> strikes = _crossfire.Strikes;
+            for (int i = 0; i < strikes.Count; i++) striking |= strikes[i].Age < HitboxShowTime;
+            hitboxes.Add(Rect((_crossfire.BandLeft - 0.5f) * AimWidth, (_crossfire.BandRight - 0.5f) * AimWidth, AimZ(0f), AimZ(_crossfire.SlashRange), 0, _crossfire.Aim[0].Ready || striking));
+
+            CartCrossfire.Reticle wand = _crossfire.Aim[1];
+            float wx = (wand.X - 0.5f) * AimWidth;
+            float rx = CartCrossfire.TypicalRadiusX * _crossfire.Spread * AimWidth;
+            hitboxes.Add(Rect(wx - rx, wx + rx, AimZ(0f), AimZ(_crossfire.WandRange), 1, wand.Ready));
+            return;
+        }
+
+        Attack swipe = _combat[0];
+        if (swipe != null && swipe.Age < HitboxShowTime)
+        {
+            float x = LaneX(_lane) + Shake;
+            float half = _laneHit * LaneSpacing;
+            hitboxes.Add(Rect(x - half, x + half, AheadZ(-0.12f), AheadZ(_melee), 0, swipe.Hit));
+        }
+
+        Attack bolt = _combat[1];
+        if (bolt != null && bolt.Age < bolt.Duration + 0.24f)
+        {
+            float tolerance = _wand == "torch" ? 0.76f : 0.44f;
+            float x = LaneX(bolt.FromLane);
+            float half = tolerance * LaneSpacing;
+            hitboxes.Add(Rect(x - half, x + half, AheadZ(0f), AheadZ(_reach), 1, bolt.Hit));
         }
     }
 }

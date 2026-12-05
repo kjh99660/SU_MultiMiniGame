@@ -6,7 +6,7 @@ using System.Collections.Generic;
 // 1 함께 담금질: 1P가 쇠를 잡아 압력을 채우면 2P가 신호에 맞춰 담근다.
 // 2 공명 세 박자: 정해진 순서대로 두 사람이 번갈아 새긴다.
 // 보드 좌표는 프로토타입 그대로(x: 좌우, y: 깊이)이며, 월드에서는 z = DepthCenter - y로 놓는다.
-public sealed class ForgeRule : IMinigameRule
+public sealed class ForgeRule : IMinigameRule, IRuleBrief
 {
     public const float RoomDuration = 60f;
 
@@ -21,6 +21,18 @@ public sealed class ForgeRule : IMinigameRule
     private const float DepthCenter = 2.5f;
 
     private static readonly string[] Names = { "펄펄 대장간", "함께 담금질", "공명 세 박자" };
+    private static readonly string[] Verbs =
+    {
+        "2P는 민트색 화로에서 금빛까지 달궈요. 1P는 금색 자리에서 표시된 끝을 쳐요. 반대쪽도 달궈서 친 뒤, 2P가 물통 자리에서 담가요.",
+        "쇠를 잡아 신호에 맞춰 담가요.",
+        "왼쪽 → 가운데 → 오른쪽을 새겨요."
+    };
+    private static readonly string[] SwordActions = { "SPACE 표시된 끝 치기", "SPACE 꾹 쇠 고정하기", "SPACE 양끝 새기기" };
+    private static readonly string[] WandActions = { "ENTER 꾹 금빛까지 달구고 놓기", "ENTER 신호에 담그기", "ENTER 가운데 새기기" };
+
+    public string Verb => Verbs[_mode];
+    public string Sword => "1P   WASD 이동  ·  " + SwordActions[_mode];
+    public string Wand => "2P   방향키 이동  ·  " + WandActions[_mode];
     private static readonly int[][] Patterns = { new[] { 0, 0, 1 }, new[] { 0, 1 }, new[] { 0, 1, 0 } };
 
     private enum Phase

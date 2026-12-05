@@ -26,6 +26,9 @@ public sealed class RunFlow
     public int ActiveSlot = -1;
     // 방의 남은 시간(초)
     public float TimeLeft;
+    // 방 소개 카드를 보는 중. 행동 키를 누르거나 카드가 사라지면 방이 시작된다(프로토타입의 brief → 시작).
+    public bool Briefing;
+    public float BriefAge;
     // 방 번호별 패배 횟수. 패배 변신 후보를 번갈아 고르는 데 쓴다.
     public readonly int[] Losses = new int[RoomCount];
 
@@ -109,5 +112,6 @@ public sealed class RunFlow
         _rules.Clear();
         _stages.Clear();
         ActiveSlot = -1;
+        Briefing = false;
     }
 }

@@ -1,0 +1,60 @@
+// 화면 상단과 하단에 늘 붙어 있는 정보
+public struct HudModel
+{
+    public bool Visible;
+    // 왼쪽 위: 지금 단계와 미션 이름, 완료 횟수
+    public string Title;
+    public string Progress;
+    // 마녀의 회전 결계 구역 상태. 결계가 아니면 null
+    public string Sectors;
+    // 오른쪽 위: 남은 시간
+    public string Time;
+    public bool TimeLow;
+    // 아래(행동 안내 위): 아케이드 체력·금화·점수 등. 없으면 null
+    public string Status;
+    // 아래: 지금 할 행동(규칙의 Hint)
+    public string Hint;
+    // 아래 양쪽: 플레이어 형태와 강화
+    public string Player1;
+    public string Player2;
+}
+
+// 잠깐 띄우는 문구. 값은 UIFeed에서 읽는다.
+public struct DialogueModel
+{
+    public bool Intro;
+    public string IntroHeading;
+    public string IntroTitle;
+    public string IntroVerb;
+    public string IntroSword;
+    public string IntroWand;
+    // 0 ~ 1. 사라질 때 투명해진다.
+    public float IntroAlpha;
+
+    public bool Banner;
+    public string BannerText;
+    public BannerTone Tone;
+    public float BannerAlpha;
+    // 나타날 때 커졌다 줄어드는 크기
+    public float BannerScale;
+
+    public bool Speech;
+    public string Speaker;
+    public string SpeechText;
+
+    public bool Board;
+    public string BoardText;
+}
+
+// ESC 일시정지 화면. 지금 방의 규칙과 게임 전체 규칙
+public struct PauseModel
+{
+    public bool Visible;
+    public string Room;
+    public string Verb;
+    public string Sword;
+    public string Wand;
+    public string Hint;
+    public string Rules;
+    public string Footer;
+}

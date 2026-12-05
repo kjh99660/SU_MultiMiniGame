@@ -36,12 +36,14 @@ public sealed class FlowEventHandler
     }
 
     private RunFlow Run => _flow.Run;
+    private static UIFeed Feed => Main.Instance.UI.Feed;
 
     // 게임을 처음부터 시작한다. 형태와 강화는 기본으로 되돌린다. 모드는 이때 Main에서 읽는다.
     private void Handle(RunStartRequestedEvent e)
     {
         _flow.Mode = Main.Instance.Mode;
         Main.Instance.Data.ResetPlayers();
+        Feed.Clear();
         if (_flow.Mode == GameMode.Arcade)
         {
             Run.StageIndex = 0;
@@ -73,9 +75,11 @@ public sealed class FlowEventHandler
             Main.Instance.Units.SpawnPlayers(0);
             Run.AddSlot(arcade.CreateRule(), stage);
             Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+            Main.Instance.Audio.PlayMusic(arcade.IsBoss ? MusicTrack.Battle : MusicTrack.Castle);
             return;
         }
 
+        Main.Instance.Audio.PlayMusic(Run.IsBoss ? MusicTrack.Battle : MusicTrack.Castle);
         if (!Run.IsBoss)
         {
             RuleContext context = CreateContext(RunFlow.RoomNeeded, false, Main.Instance.Data.GetFormIds());
@@ -83,6 +87,7 @@ public sealed class FlowEventHandler
 
             Run.TimeLeft = Run.GetRule(0).Duration;
             Main.Instance.Camera.ShowSingle(info.View, info.Origin);
+            ShowBrief((Run.StageIndex + 1) + "번째 방 · " + Run.TimeLeft.ToString("0") + "초 · SPACE 또는 ENTER로 시작", Run.GetRule(0), 8f);
             _flow.Stages.Log((Run.StageIndex + 1) + "번째 방: " + Run.GetRule(0).Name + " · " + Run.TimeLeft + "초");
             return;
         }
@@ -97,6 +102,7 @@ public sealed class FlowEventHandler
 
         StageInfo front = Run.GetStage(0);
         Main.Instance.Camera.ShowSingle(front.View, front.Origin);
+        ShowBrief("마녀의 회전 결계 · " + WitchHouse.Duration.ToString("0") + "초 안에 구역마다 " + RunFlow.BossNeeded + "번 · 정면 구역", Run.GetRule(0), 3.2f);
         _flow.Stages.Log("마녀의 회전 결계: " + WitchHouse.Duration + "초 안에 구역마다 " + RunFlow.BossNeeded + "번씩 성공하기");
     }
 
@@ -121,7 +127,16 @@ public sealed class FlowEventHandler
         }
 
         Run.ActiveSlot = 0;
-        if (Run.IsBoss) _flow.Witch.Begin();
+        if (Run.IsBoss)
+        {
+            _flow.Witch.Begin();
+            Main.Instance.Audio.Play(SoundId.Boss);
+            return;
+        }
+
+        // 방은 소개 카드를 본 뒤 시작한다(GameFlowSystem.TickBrief).
+        Run.Briefing = true;
+        Run.BriefAge = 0f;
     }
 
     // 방 결과: 성공은 강화 연출, 패배는 마녀의 변신 연출로 이어진다.
@@ -159,6 +174,7 @@ public sealed class FlowEventHandler
         {
             for (int i = 0; i < data.Players.Length; i++) data.Players[i].Upgrade();
             _flow.Stages.Log("강화! 1P +" + data.Players[0].Level + " · 2P +" + data.Players[1].Level);
+            Feed.ShowBanner("강화!  1P +" + data.Players[0].Level + "  ·  2P +" + data.Players[1].Level, BannerTone.Good, 1.3f);
             return;
         }
 
@@ -167,6 +183,7 @@ public sealed class FlowEventHandler
             data.Players[Run.PendingPlayer].SetForm(Run.PendingForm, false);
             Main.Instance.Units.RefreshAppearance();
             _flow.Stages.Log("리버스 인외! " + (Run.PendingPlayer + 1) + "P가 " + data.Players[Run.PendingPlayer].Form.Name + "(으)로 바뀌었어요");
+            Feed.ShowBanner((Run.PendingPlayer + 1) + "P가 " + data.Players[Run.PendingPlayer].Form.Name + "(으)로!", BannerTone.Witch, 1.6f);
             Run.PendingPlayer = -1;
             Run.PendingForm = null;
         }
@@ -204,6 +221,7 @@ public sealed class FlowEventHandler
         Run.ActiveSlot = e.Sector;
         StageInfo stage = Run.GetStage(e.Sector);
         Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+        ShowBrief("정면 구역 · " + RunFlow.StageNames[e.Sector], Run.GetRule(e.Sector), 3f);
         _flow.Stages.Log("정면 구역: " + RunFlow.StageNames[e.Sector] + " · " + _flow.Witch.Status(Run));
     }
 
@@ -213,6 +231,9 @@ public sealed class FlowEventHandler
         if (!Run.IsBoss) return;
 
         _flow.Stages.Log("마녀: " + WitchLines[(int)e.Kind][e.Step]);
+        Feed.Say("마녀", WitchLines[(int)e.Kind][e.Step], e.Step == 0 ? 1.8f : 1.3f);
+        // 프로토타입은 음성 합성으로 대사를 읽고, 음성이 없으면 짧은 소리를 낸다. 명령(두 번째 줄)은 Cast 소리
+        Main.Instance.Audio.Play(e.Step == 1 ? SoundId.WitchCast : SoundId.WitchTaunt);
     }
 
     // 저주가 걸렸다. 강화 레벨은 유지한다.
@@ -224,6 +245,7 @@ public sealed class FlowEventHandler
         player.SetForm(e.FormId, true);
         Main.Instance.Units.RefreshAppearance();
         _flow.Stages.Log((e.Player + 1) + "P가 " + player.Form.Name + "(으)로 바뀌었어요 (강화 +" + player.Level + " 유지)");
+        Feed.ShowBanner((e.Player + 1) + "P가 " + player.Form.Name + "(으)로!", BannerTone.Witch, 1.6f);
     }
 
     // 마녀의 회전 결계 결과
@@ -232,6 +254,9 @@ public sealed class FlowEventHandler
         if (!_flow.IsPlaying || !Run.IsBoss) return;
 
         _flow.Stages.Log(e.Won ? "결계 돌파!" : "시간 초과. 결계 돌파 실패");
+        Main.Instance.Audio.Play(e.Won ? SoundId.Win : SoundId.Lose);
+        Feed.HideIntro();
+        Feed.ShowBanner(e.Won ? "결계 돌파!" : "시간 초과… 결계 돌파 실패", e.Won ? BannerTone.Good : BannerTone.Bad, 2.6f);
         BeginSequence(e.Won ? SequenceKind.Victory : SequenceKind.Defeat);
     }
 
@@ -247,6 +272,14 @@ public sealed class FlowEventHandler
 
     private void FinishRoom(MinigameResult result)
     {
+        if (result == MinigameResult.Success || result == MinigameResult.Failure)
+        {
+            bool won = result == MinigameResult.Success;
+            Main.Instance.Audio.Play(won ? SoundId.Win : SoundId.Lose);
+            Feed.HideIntro();
+            Feed.ShowBanner(won ? "성공!" : "실패…", won ? BannerTone.Good : BannerTone.Bad, 1.6f);
+        }
+
         if (result == MinigameResult.Success)
         {
             _flow.Stages.Log(RunFlow.StageNames[Run.StageIndex] + " 성공");
@@ -293,6 +326,15 @@ public sealed class FlowEventHandler
         if (!keepLosses) Run.ResetLosses();
         Run.StageIndex = 0;
         BeginTransition();
+    }
+
+    // 방(구역) 소개 카드. 규칙이 IRuleBrief면 미션 설명과 1P·2P 할 일을 함께 보여 준다.
+    private static void ShowBrief(string heading, IMinigameRule rule, float seconds)
+    {
+        if (rule == null) return;
+
+        IRuleBrief brief = rule as IRuleBrief;
+        Feed.ShowIntro(heading, rule.Name, brief?.Verb, brief?.Sword, brief?.Wand, seconds);
     }
 
     private RuleContext CreateContext(int needed, bool boss, string[] formIds)

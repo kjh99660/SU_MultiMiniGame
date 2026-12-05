@@ -15,6 +15,7 @@ public sealed class GameInputHelper
     private InputAction _menu;
     private InputAction _debugSuccess;
     private InputAction _debugFailure;
+    private InputAction _mute;
     private InputAction[] _moves;
     private InputAction[] _interacts;
     private InputAction[] _auxPlus;
@@ -35,6 +36,12 @@ public sealed class GameInputHelper
     {
         _debugSuccess = CreateButton("DebugMinigameSuccess", GameInputBindings.DebugMinigameSuccess, OnDebugSuccess);
         _debugFailure = CreateButton("DebugMinigameFailure", GameInputBindings.DebugMinigameFailure, OnDebugFailure);
+        _mute = CreateButton("Mute", GameInputBindings.Mute, OnMute);
+    }
+
+    private void OnMute(InputAction.CallbackContext context)
+    {
+        _queue?.Enqueue(new GameInputCommand { Type = GameInputCommandType.Mute });
     }
 
     // 바인딩이 하나도 없으면 null
@@ -256,8 +263,10 @@ public sealed class GameInputHelper
 
         DisposeButton(_debugSuccess, OnDebugSuccess);
         DisposeButton(_debugFailure, OnDebugFailure);
+        DisposeButton(_mute, OnMute);
         _debugSuccess = null;
         _debugFailure = null;
+        _mute = null;
         _moves = null;
         _interacts = null;
         _auxPlus = null;

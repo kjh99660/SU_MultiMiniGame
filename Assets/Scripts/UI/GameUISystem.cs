@@ -4,7 +4,9 @@ using System.Collections.Generic;
 public enum UpdateType
 {
     All,
-    MenuStateChanged
+    MenuStateChanged,
+    // 매 프레임(Tick). HUD와 잠깐 띄우는 문구가 쓴다.
+    Frame
 }
 
 public interface IPresenter
@@ -24,6 +26,8 @@ public sealed class GameUISystem
     public bool IsInitialized;
     public bool IsMenuOpen;
     public GameUIHelper Views;
+    // 잠깐 띄우는 문구(소개, 큰 글자, 말풍선, 아케이드 기록). Flow가 표시를 요청한다.
+    public readonly UIFeed Feed = new UIFeed();
 
     private readonly Dictionary<Type, IPresenter> _presenters = new Dictionary<Type, IPresenter>();
 
@@ -76,11 +80,13 @@ public sealed class GameUISystem
         }
     }
 
-    public void Tick()
+    public void Tick(float deltaTime)
     {
         if (!IsInitialized) return;
 
-        // 프레임 단위 UI 처리 자리
+        // 일시정지(메뉴) 중에는 문구 타이머도 멈춘다.
+        if (!IsMenuOpen) Feed.Tick(deltaTime);
+        UpdateRequestAll(UpdateType.Frame);
     }
 
     public void ToggleMenu()
@@ -111,6 +117,7 @@ public sealed class GameUISystem
         _presenters.Clear();
         IsInitialized = false;
         IsMenuOpen = false;
+        Feed.Clear();
 
         Views.Shutdown();
         Views = null;

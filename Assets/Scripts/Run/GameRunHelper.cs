@@ -16,6 +16,7 @@ public sealed class GameRunHelper
     };
 
     private const string FormPathPrefix = "Forms/";
+    private const string VisualPathPrefix = "Visuals/";
 
     // 임시값. 칸끼리 카메라에 서로 보이지 않을 만큼 떨어뜨린다.
     private const float SlotSpacing = 100f;
@@ -33,6 +34,24 @@ public sealed class GameRunHelper
 
     private readonly List<MinigameStage> _slots = new List<MinigameStage>();
     private readonly List<List<GameObject>> _markers = new List<List<GameObject>>();
+    // 칸별, 모델 이름별 오브젝트 풀
+    private readonly List<Dictionary<string, List<GameObject>>> _visuals = new List<Dictionary<string, List<GameObject>>>();
+    private readonly Dictionary<string, GameObject> _visualModels = new Dictionary<string, GameObject>();
+    private readonly Dictionary<string, int> _visualUsed = new Dictionary<string, int>();
+    private readonly HashSet<string> _missingModels = new HashSet<string>();
+    // 칸별 화살표 풀. 화살표마다 메시를 하나씩 갖고 길이에 맞춰 다시 만든다.
+    private readonly List<List<MeshFilter>> _arrows = new List<List<MeshFilter>>();
+
+    // 칸별 히트박스 풀. 상자 하나는 모서리 12개(얇은 막대)로 그린다.
+    private readonly List<List<Transform[]>> _hitboxes = new List<List<Transform[]>>();
+    private const float HitboxEdge = 0.035f;
+
+    // 화살표 모양(평평한 띠): 몸통 너비, 머리 너비와 길이
+    private const float ArrowShaft = 0.14f;
+    private const float ArrowHeadWidth = 0.46f;
+    private const float ArrowHeadLength = 0.42f;
+    // 화살표가 플레이어와 대상에 파묻히지 않도록 양 끝을 줄인다.
+    private const float ArrowTrim = 0.35f;
     private MaterialPropertyBlock _block;
     private Material _markerMaterial;
 
@@ -119,6 +138,289 @@ public sealed class GameRunHelper
         }
     }
 
+    // 칸의 3D 오브젝트를 visuals로 맞춘다. 모델별로 풀을 두고, 이번 프레임에 쓰지 않은 것은 숨긴다.
+    public void ShowVisuals(int slot, WorldPosition origin, List<RuleVisual> visuals)
+    {
+        while (_visuals.Count <= slot) _visuals.Add(new Dictionary<string, List<GameObject>>());
+        Dictionary<string, List<GameObject>> pools = _visuals[slot];
+        _visualUsed.Clear();
+
+        for (int i = 0; i < visuals.Count; i++)
+        {
+            RuleVisual data = visuals[i];
+            if (string.IsNullOrEmpty(data.Model)) continue;
+
+            if (!pools.TryGetValue(data.Model, out List<GameObject> pool))
+            {
+                pool = new List<GameObject>();
+                pools[data.Model] = pool;
+            }
+
+            _visualUsed.TryGetValue(data.Model, out int used);
+            if (used >= pool.Count)
+            {
+                GameObject created = CreateVisual(data.Model);
+                if (created == null) continue;
+                pool.Add(created);
+            }
+
+            _visualUsed[data.Model] = used + 1;
+            GameObject item = pool[used];
+            if (!item.activeSelf) item.SetActive(true);
+            item.transform.SetPositionAndRotation(
+                new Vector3(origin.X + data.Position.X, origin.Y + data.Position.Y, origin.Z + data.Position.Z),
+                Quaternion.Euler(data.Pitch, data.Yaw, 0f));
+            float scale = data.Scale <= 0f ? 1f : data.Scale;
+            item.transform.localScale = new Vector3(scale, scale, scale);
+        }
+
+        foreach (KeyValuePair<string, List<GameObject>> pair in pools)
+        {
+            _visualUsed.TryGetValue(pair.Key, out int used);
+            for (int i = used; i < pair.Value.Count; i++)
+            {
+                if (pair.Value[i] != null && pair.Value[i].activeSelf) pair.Value[i].SetActive(false);
+            }
+        }
+    }
+
+    // 칸의 화살표를 arrows로 맞춘다. 1P 주황, 2P 민트, 지금 누르면 맞는 대상은 금색
+    public void ShowArrows(int slot, WorldPosition origin, List<RuleArrow> arrows)
+    {
+        while (_arrows.Count <= slot) _arrows.Add(new List<MeshFilter>());
+        List<MeshFilter> pool = _arrows[slot];
+
+        int used = 0;
+        for (int i = 0; i < arrows.Count; i++)
+        {
+            RuleArrow data = arrows[i];
+            Vector3 from = new Vector3(origin.X + data.From.X, origin.Y + data.From.Y, origin.Z + data.From.Z);
+            Vector3 to = new Vector3(origin.X + data.To.X, origin.Y + data.To.Y, origin.Z + data.To.Z);
+            Vector3 direction = to - from;
+            float length = direction.magnitude - ArrowTrim * 2f;
+            if (length < 0.2f) continue;
+
+            if (used >= pool.Count) pool.Add(CreateArrow());
+            MeshFilter arrow = pool[used++];
+            if (arrow == null) continue;
+
+            if (!arrow.gameObject.activeSelf) arrow.gameObject.SetActive(true);
+            Vector3 forward = direction.normalized;
+            arrow.transform.SetPositionAndRotation(from + forward * ArrowTrim, Quaternion.LookRotation(forward, Vector3.up));
+            BuildArrow(arrow.sharedMesh, length);
+
+            int color = data.Player < 0 || data.Player >= MarkerColors.Length - 1 ? MarkerColors.Length - 1 : data.Player;
+            SetColor(arrow.gameObject, data.Ready ? ActiveColor : MarkerColors[color]);
+        }
+
+        for (int i = used; i < pool.Count; i++)
+        {
+            if (pool[i] != null && pool[i].gameObject.activeSelf) pool[i].gameObject.SetActive(false);
+        }
+    }
+
+    // 1P 칼날 궤적: 반지름 1(안쪽 0.72), 앞(+z)을 중심으로 좌우 25도인 평평한 호. 위아래 양면
+    private GameObject CreateSlash()
+    {
+        if (_slashMesh == null)
+        {
+            const int segments = 10;
+            const float half = 25f * Mathf.Deg2Rad;
+            Vector3[] ring = new Vector3[(segments + 1) * 2];
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = -half + 2f * half * i / segments;
+                Vector3 direction = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                ring[i * 2] = direction * 0.72f;
+                ring[i * 2 + 1] = direction;
+            }
+
+            Vector3[] vertices = new Vector3[ring.Length * 2];
+            Vector3[] normals = new Vector3[vertices.Length];
+            for (int i = 0; i < ring.Length; i++)
+            {
+                vertices[i] = ring[i];
+                vertices[i + ring.Length] = ring[i];
+                normals[i] = Vector3.up;
+                normals[i + ring.Length] = Vector3.down;
+            }
+
+            int[] triangles = new int[segments * 12];
+            int t = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                int a = i * 2;
+                int b = a + 1;
+                int c = a + 2;
+                int d = a + 3;
+                // 위에서 볼 때 시계 방향이 앞면(위쪽 법선)
+                triangles[t++] = a; triangles[t++] = b; triangles[t++] = c;
+                triangles[t++] = b; triangles[t++] = d; triangles[t++] = c;
+                int o = ring.Length;
+                triangles[t++] = o + a; triangles[t++] = o + c; triangles[t++] = o + b;
+                triangles[t++] = o + b; triangles[t++] = o + c; triangles[t++] = o + d;
+            }
+
+            _slashMesh = new Mesh { name = "Slash" };
+            _slashMesh.vertices = vertices;
+            _slashMesh.normals = normals;
+            _slashMesh.triangles = triangles;
+            _slashMesh.RecalculateBounds();
+        }
+
+        GameObject slash = new GameObject(SlashKey);
+        slash.AddComponent<MeshFilter>().sharedMesh = _slashMesh;
+        MeshRenderer body = slash.AddComponent<MeshRenderer>();
+        Material material = MarkerMaterial();
+        if (material != null) body.sharedMaterial = material;
+        SetColor(slash, SlashColor);
+        return slash;
+    }
+
+    // 칸의 히트박스를 boxes로 맞춘다. 판정 범위의 모서리만 그려 안쪽의 표적이 가려지지 않는다.
+    // 1P 주황, 2P 민트, 지금 누르면 맞거나 방금 맞혔으면 금색
+    public void ShowHitboxes(int slot, WorldPosition origin, List<RuleHitbox> boxes)
+    {
+        while (_hitboxes.Count <= slot) _hitboxes.Add(new List<Transform[]>());
+        List<Transform[]> pool = _hitboxes[slot];
+
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            if (i >= pool.Count) pool.Add(CreateHitbox());
+
+            Transform[] edges = pool[i];
+            RuleHitbox box = boxes[i];
+            Vector3 center = new Vector3(origin.X + box.Center.X, origin.Y + box.Center.Y, origin.Z + box.Center.Z);
+            float hx = box.SizeX * 0.5f;
+            float hy = box.SizeY * 0.5f;
+            float hz = box.SizeZ * 0.5f;
+            int color = box.Player < 0 || box.Player >= MarkerColors.Length - 1 ? MarkerColors.Length - 1 : box.Player;
+            Color tint = box.Active ? ActiveColor : MarkerColors[color];
+
+            int e = 0;
+            for (int a = -1; a <= 1; a += 2)
+            {
+                for (int b = -1; b <= 1; b += 2)
+                {
+                    PlaceEdge(edges[e++], center + new Vector3(0f, a * hy, b * hz), new Vector3(box.SizeX + HitboxEdge, HitboxEdge, HitboxEdge), tint);
+                    PlaceEdge(edges[e++], center + new Vector3(a * hx, 0f, b * hz), new Vector3(HitboxEdge, box.SizeY + HitboxEdge, HitboxEdge), tint);
+                    PlaceEdge(edges[e++], center + new Vector3(a * hx, b * hy, 0f), new Vector3(HitboxEdge, HitboxEdge, box.SizeZ + HitboxEdge), tint);
+                }
+            }
+        }
+
+        for (int i = boxes.Count; i < pool.Count; i++)
+        {
+            Transform[] edges = pool[i];
+            if (edges[0] != null && edges[0].parent.gameObject.activeSelf) edges[0].parent.gameObject.SetActive(false);
+        }
+    }
+
+    private void PlaceEdge(Transform edge, Vector3 position, Vector3 scale, Color tint)
+    {
+        if (edge == null) return;
+
+        GameObject root = edge.parent.gameObject;
+        if (!root.activeSelf) root.SetActive(true);
+        edge.position = position;
+        edge.localScale = scale;
+        SetColor(edge.gameObject, tint);
+    }
+
+    private Transform[] CreateHitbox()
+    {
+        GameObject root = new GameObject("RuleHitbox");
+        Transform[] edges = new Transform[12];
+        Material material = MarkerMaterial();
+        for (int i = 0; i < edges.Length; i++)
+        {
+            GameObject edge = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            edge.name = "Edge";
+            Collider collider = edge.GetComponent<Collider>();
+            if (collider != null) Object.Destroy(collider);
+            Renderer body = edge.GetComponent<Renderer>();
+            if (body != null && material != null) body.sharedMaterial = material;
+            edge.transform.SetParent(root.transform, false);
+            edges[i] = edge.transform;
+        }
+
+        return edges;
+    }
+
+    private MeshFilter CreateArrow()
+    {
+        GameObject arrow = new GameObject("RuleArrow");
+        MeshFilter filter = arrow.AddComponent<MeshFilter>();
+        filter.sharedMesh = new Mesh { name = "RuleArrow" };
+        MeshRenderer body = arrow.AddComponent<MeshRenderer>();
+        Material material = MarkerMaterial();
+        if (material != null) body.sharedMaterial = material;
+        return filter;
+    }
+
+    // 로컬 +z 방향으로 length만큼 뻗은 평평한 화살표. 위아래 양면을 만든다.
+    private static void BuildArrow(Mesh mesh, float length)
+    {
+        float head = Mathf.Min(ArrowHeadLength, length * 0.6f);
+        float shaft = length - head;
+        float s = ArrowShaft * 0.5f;
+        float h = ArrowHeadWidth * 0.5f;
+        Vector3[] top =
+        {
+            new Vector3(-s, 0f, 0f), new Vector3(s, 0f, 0f), new Vector3(s, 0f, shaft), new Vector3(-s, 0f, shaft),
+            new Vector3(-h, 0f, shaft), new Vector3(h, 0f, shaft), new Vector3(0f, 0f, length)
+        };
+
+        Vector3[] vertices = new Vector3[top.Length * 2];
+        Vector3[] normals = new Vector3[vertices.Length];
+        for (int i = 0; i < top.Length; i++)
+        {
+            vertices[i] = top[i];
+            vertices[i + top.Length] = top[i];
+            normals[i] = Vector3.up;
+            normals[i + top.Length] = Vector3.down;
+        }
+
+        int b = top.Length;
+        int[] triangles =
+        {
+            0, 3, 2, 0, 2, 1, 4, 6, 5,
+            b + 0, b + 1, b + 2, b + 0, b + 2, b + 3, b + 4, b + 5, b + 6
+        };
+
+        mesh.Clear();
+        mesh.vertices = vertices;
+        mesh.normals = normals;
+        mesh.triangles = triangles;
+        mesh.RecalculateBounds();
+    }
+
+    // 코드로 만드는 내장 모델. 이름이 @로 시작한다.
+    private const string SlashKey = "@slash";
+    private static readonly Color SlashColor = new Color(1f, 0.74f, 0.45f, 1f);
+    private Mesh _slashMesh;
+
+    private GameObject CreateVisual(string key)
+    {
+        if (key == SlashKey) return CreateSlash();
+
+        if (!_visualModels.TryGetValue(key, out GameObject model))
+        {
+            model = Resources.Load<GameObject>(VisualPathPrefix + key);
+            _visualModels[key] = model;
+        }
+
+        if (model == null)
+        {
+            if (_missingModels.Add(key)) Debug.LogError("Resources/" + VisualPathPrefix + key + " 모델을 찾을 수 없습니다.");
+            return null;
+        }
+
+        GameObject item = Object.Instantiate(model);
+        item.name = key;
+        return item;
+    }
+
     private GameObject CreateMarker()
     {
         GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -126,7 +428,15 @@ public sealed class GameRunHelper
         Collider collider = marker.GetComponent<Collider>();
         if (collider != null) Object.Destroy(collider);
 
-        // 기본 머티리얼 대신 플레이어 프리팹과 같은 URP 머티리얼을 쓴다.
+        Renderer body = marker.GetComponent<Renderer>();
+        Material material = MarkerMaterial();
+        if (body != null && material != null) body.sharedMaterial = material;
+        return marker;
+    }
+
+    // 기본 머티리얼 대신 플레이어 프리팹과 같은 URP 머티리얼을 쓴다.
+    private Material MarkerMaterial()
+    {
         if (_markerMaterial == null)
         {
             PlayerUnit player = Resources.Load<PlayerUnit>("Prefabs/Player1");
@@ -134,9 +444,7 @@ public sealed class GameRunHelper
             if (source != null) _markerMaterial = source.sharedMaterial;
         }
 
-        Renderer body = marker.GetComponent<Renderer>();
-        if (body != null && _markerMaterial != null) body.sharedMaterial = _markerMaterial;
-        return marker;
+        return _markerMaterial;
     }
 
     private void SetColor(GameObject marker, Color color)
@@ -168,6 +476,42 @@ public sealed class GameRunHelper
         }
 
         _markers.Clear();
+
+        for (int i = 0; i < _visuals.Count; i++)
+        {
+            foreach (List<GameObject> pool in _visuals[i].Values)
+            {
+                for (int j = 0; j < pool.Count; j++)
+                {
+                    if (pool[j] != null) Object.Destroy(pool[j]);
+                }
+            }
+        }
+
+        _visuals.Clear();
+
+        for (int i = 0; i < _arrows.Count; i++)
+        {
+            for (int j = 0; j < _arrows[i].Count; j++)
+            {
+                if (_arrows[i][j] == null) continue;
+                Object.Destroy(_arrows[i][j].sharedMesh);
+                Object.Destroy(_arrows[i][j].gameObject);
+            }
+        }
+
+        _arrows.Clear();
+
+        for (int i = 0; i < _hitboxes.Count; i++)
+        {
+            for (int j = 0; j < _hitboxes[i].Count; j++)
+            {
+                Transform[] edges = _hitboxes[i][j];
+                if (edges[0] != null) Object.Destroy(edges[0].parent.gameObject);
+            }
+        }
+
+        _hitboxes.Clear();
     }
 
     public void Log(string message)

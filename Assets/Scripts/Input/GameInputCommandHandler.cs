@@ -22,6 +22,10 @@ public sealed class GameInputCommandHandler
                 _ui.ToggleMenu();
                 break;
 
+            case GameInputCommandType.Mute:
+                Main.Instance.Audio.ToggleMute();
+                break;
+
             case GameInputCommandType.DebugMinigameSuccess:
                 if (CanUseGameplay()) _flow.Enqueue(new DebugMinigameResultEvent { Result = MinigameResult.Success });
                 break;

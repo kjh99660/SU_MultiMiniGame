@@ -7,7 +7,7 @@ using System.Collections.Generic;
 // 1 맞물림 금고: 1P가 손잡이를 돌려 금빛 홈에 맞추면, 2P가 민트 구간에서 핀을 꽂는다. 핀 2개
 // 2 메아리 종탑: 빛난 종 둘 중 하나를 치면 짝이 같은 음으로 답한다. 3번
 // 보드 좌표는 프로토타입 픽셀(x 153~807, y 218~392)이며, 월드에서는 중앙 기준으로 Scale을 곱하고 y를 뒤집는다.
-public sealed class PrisonRule : IMinigameRule
+public sealed class PrisonRule : IMinigameRule, IRuleSounds, IRuleBrief
 {
     public const float RoomDuration = 60f;
 
@@ -26,6 +26,16 @@ public sealed class PrisonRule : IMinigameRule
 
     private static readonly float[][] FixedPads = { new[] { 310f, 357f }, new[] { 650f, 357f } };
     private static readonly string[] Missions = { "도깨비 야바위", "맞물림 금고", "메아리 종탑" };
+    private static readonly string[] MissionTips =
+    {
+        "유령을 쳐서 열쇠를 보고, 바뀐 자리를 따라가요.",
+        "다이얼을 돌려 금빛 홈에 맞추고, 짝이 핀을 꽂아요.",
+        "빛난 종을 하나 치고, 짝이 같은 음으로 답해요."
+    };
+
+    public string Verb => _boss ? MissionTips[_order[0]] : "유령, 금고, 종탑에서 열쇠를 하나씩 찾아요.";
+    public string Sword => "1P   WASD 이동  ·  SPACE 도구 사용";
+    public string Wand => "2P   방향키 이동  ·  ENTER 도구 사용";
     private static readonly string[] Tones = { "도", "미", "솔" };
 
     private enum Phase
@@ -615,8 +625,20 @@ public sealed class PrisonRule : IMinigameRule
 
     // ---- 종탑 ----
 
+    private readonly List<string> _sounds = new List<string>();
+    private int _preview = -1;
+
+    public float Wheels => 0f;
+
+    public void DrainSounds(List<string> sounds)
+    {
+        sounds.AddRange(_sounds);
+        _sounds.Clear();
+    }
+
     private void NextBell()
     {
+        _preview = -1;
         int tone = _random.Next(3);
         _tones[0] = tone;
         _tones[1] = (tone + 1 + _random.Next(2)) % 3;
@@ -649,6 +671,14 @@ public sealed class PrisonRule : IMinigameRule
 
         if (player < 0)
         {
+            // 들려주기: 두 종을 차례로 울린다.
+            int preview = _age >= 0.26f ? 1 : 0;
+            if (preview != _preview)
+            {
+                _preview = preview;
+                _sounds.Add(SoundId.Note(_tones[preview]));
+            }
+
             if (_age >= 0.57f)
             {
                 _phase = Phase.Call;
@@ -703,6 +733,7 @@ public sealed class PrisonRule : IMinigameRule
         int tone = _choice[player];
         bool call = _phase == Phase.Call;
         bool correct = IsTarget(tone);
+        _sounds.Add(SoundId.Note(tone));
         _charge = 0f;
         _pressed = false;
         _bellRolling = false;

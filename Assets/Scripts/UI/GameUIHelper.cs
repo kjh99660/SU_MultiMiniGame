@@ -4,9 +4,15 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 // uGUI 의존 코드. 씬과 무관하게 유지되는 UI 루트와 View를 만든다.
-// 현재는 루트와 EventSystem만 만든다. 화면 UI(HUD 등)가 생기면 View를 여기서 만들어 필드로 둔다.
+// 루트, EventSystem, View(HUD, 대사·안내 문구)를 만든다. 컷씬 가림막(GameTransitionHelper, 정렬 1000)보다 아래에 그린다.
 public sealed class GameUIHelper
 {
+    private const int SortingOrder = 100;
+
+    public IUIView<HudModel> Hud;
+    public IUIView<DialogueModel> Dialogue;
+    public IUIView<PauseModel> Pause;
+
     private GameObject _root;
 
     public void Initialize()
@@ -16,7 +22,11 @@ public sealed class GameUIHelper
 
         Canvas canvas = _root.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        _root.AddComponent<CanvasScaler>();
+        canvas.sortingOrder = SortingOrder;
+        CanvasScaler scaler = _root.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
         _root.AddComponent<GraphicRaycaster>();
 
         // 씬에 EventSystem이 없을 때만 만든다.
@@ -25,10 +35,18 @@ public sealed class GameUIHelper
             _root.AddComponent<EventSystem>();
             _root.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
         }
+
+        Hud = new HudView(_root.transform);
+        Dialogue = new DialogueView(_root.transform);
+        Pause = new PauseView(_root.transform);
     }
 
     public void Shutdown()
     {
+        Hud = null;
+        Dialogue = null;
+        Pause = null;
+
         if (_root != null) Object.Destroy(_root);
         _root = null;
     }

@@ -29,7 +29,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 입력: Input System `1.20.0`. 플레이어 입력은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + SPACE, 2P 방향키 + Enter. 보조 축 1P Q/E, 2P I/K(PageUp/PageDown), 아케이드 소모품 1P 1·2). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
 - 테스트: Unity Test Framework `1.6.0` 설치됨, 테스트 코드는 아직 없음
 - 씬: `Assets/Scenes/SampleScene.unity` 하나 (템플릿 기본 씬). `Main`은 `MainFlow` 오브젝트에 배치됨
-- 게임 코드: `Assets/Scripts`에 프로토타입 기준 캠페인(미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계)과 아케이드 원정(관문 3개 → 최종전, 상점, 길목 이벤트, 소모품), 형태(무기와 프랍)와 강화, 연출 타이밍, 컷씬, 카메라 환경이 있음. 캠페인 세 방(광차 1인칭 조준 포함)과 아케이드 관문 5종을 옮겼음. 화면에 띄우는 UI와 연출 화면은 없음(진행은 `[Run]` 로그)
+- 게임 코드: `Assets/Scripts`에 프로토타입 기준 캠페인(미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계)과 아케이드 원정(관문 3개 → 최종전, 상점, 길목 이벤트, 소모품), 형태(무기와 프랍)와 강화, 연출 타이밍, 컷씬, 카메라 환경이 있음. 캠페인 세 방(광차 1인칭 조준 포함)과 아케이드 관문 5종을 옮겼음. 화면 UI는 HUD와 대사·안내 문구(소개 카드, 큰 글자, 마녀 말풍선, 아케이드 진행 기록)만 있고 연출 화면은 없음. 로그(`[Run]`)도 그대로 남김
 - 모드: `Main` 인스펙터의 `Mode`(Campaign / Arcade)로 고름
 
 어셈블리 정의와 네임스페이스는 쓰지 않습니다 (전부 `Assembly-CSharp`, 전역 네임스페이스).
@@ -42,19 +42,27 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 계층 | 위치 | 규칙 |
 | --- | --- | --- |
 | Main | `Assets/Scripts/Main.cs` | 시스템 생성, 초기화 순서, 프레임 호출 순서, 씬 연결, 정리 순서를 이 파일에서 직접 관리 |
-| System | `GameDataSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameCameraSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
-| Helper | `GameInputHelper`, `GameCameraHelper`, `GameUnitHelper`, `GameTransitionHelper`, `GameRunHelper`, `GameUIHelper` | Unity 의존 코드. 시스템(또는 Flow의 하위 객체)이 내부에서 직접 생성 |
+| System | `GameDataSystem`, `GameAudioSystem`, `GameFlowSystem`, `GameSceneSystem`, `GameCameraSystem`, `GameUnitSystem`, `GameInputSystem`, `GameUISystem` | 순수 C# sealed class. UnityEngine과 Input System 타입을 참조하지 않음. `IsInitialized`, `Initialize()`, `Shutdown()`을 갖고 각 메서드가 스스로 실행 조건을 검사 |
+| Helper | `GameInputHelper`, `GameAudioHelper`, `GameCameraHelper`, `GameUnitHelper`, `GameTransitionHelper`, `GameRunHelper`, `GameUIHelper` | Unity 의존 코드. 시스템(또는 Flow의 하위 객체)이 내부에서 직접 생성 |
 | Flow 하위 객체 | `RunFlow`, `WitchHouse`, `ArcadeFlow`, `TransitionFlow`, `SequenceFlow`, `FlowEventHandler` | 순수 C#. `GameFlowSystem`이 소유하고 구동. 아래 「게임 흐름」 참고 |
 | 컴포넌트 | `PlayerUnit`, `MinigameStage`, `PropSpot` | 프리팹에 붙는 MonoBehaviour. `Update` 없이 데이터와 Helper가 호출하는 메서드만 가짐 |
 | 미니게임 규칙 | `IMinigameRule` 구현(캠페인 `CartRule`, `ForgeRule`, `PrisonRule` / 아케이드 `ArcadeRule` 파생 5종, `ArcadeBossRule`) | 순수 C#. 판정과 액터(플레이어) 위치를 가짐. 아래 「미니게임 규칙」, 「아케이드」 참고 |
 
-- 초기화 순서는 `Data → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → UI.Tick`이며, 유닛 배치는 `Flow.Tick` 안에서 호출됩니다.
+- 초기화 순서는 `Data → Audio → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Audio.Tick → UI.Tick(HUD, 대사)`이며, 유닛 배치와 규칙의 효과음 재생은 `Flow.Tick` 안에서 호출됩니다.
 - 시스템 계층에서 좌표가 필요하면 `Vector3` 대신 `WorldPosition`(`Assets/Scripts/Data`)을 씁니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 구독형 이벤트 버스는 만들지 않습니다. 흐름 이벤트 큐는 아래 「흐름 이벤트 규칙」을 따릅니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
-- UI 시스템의 뼈대(Presenter 등록, 메뉴 토글, `GameUIHelper`의 캔버스 루트)만 있고 화면에 띄우는 View와 Presenter는 없습니다. 사이드 패널과 팝업은 2026-12-05에 지웠습니다.
+- 화면 UI는 두 가지입니다. 모두 코드로 만든 uGUI(`GameUIHelper`, 기준 해상도 1920×1080, 정렬 100. 컷씬 가림막 1000보다 아래)입니다.
+  - HUD(`HudPresenter` → `HudView`): 단계·미션·완료 횟수, 결계 구역 상태, 남은 시간, 지금 할 행동(규칙의 `Hint`), 1P·2P 형태와 강화, 아케이드 상태. 게임플레이 중에만 보입니다.
+  - 대사·안내(`DialoguePresenter` → `DialogueView`): 방 소개 카드, 큰 글자(시작!, 성공!, 강화, 변신, 카운트다운), 마녀 말풍선, 아케이드 진행 기록.
+- 두 Presenter는 `UpdateType.Frame`(`UI.Tick`)마다 모델을 다시 만들고, View는 글자가 바뀔 때만 다시 씁니다.
+- 잠깐 띄우는 문구는 `UI.Feed`(`UIFeed`)에 요청합니다(`ShowIntro`, `ShowBanner`, `Say`, `Post`). 시간이 지나면 사라집니다. Flow 쪽(`EventHandler.cs`, `SequenceFlow`, `WitchHouse`, `ArcadeFlow`)이 요청하며 이벤트를 발행하지 않습니다.
+- 방 소개 문구는 규칙의 `IRuleBrief`(미션 설명, 1P·2P 할 일. 프로토타입 문구)에서 읽습니다. 캠페인 방은 소개 카드를 보는 동안 멈춰 있다가 행동 키를 누르거나 8초가 지나면 시작합니다(`RunFlow.Briefing`).
+- 글꼴은 OS의 한글 글꼴(맑은 고딕 등)을 동적 글꼴로 씁니다(`UIBuild.Font`). TextMeshPro 한글 글꼴 에셋은 아직 없습니다.
+- ESC 일시정지(`PausePresenter` → `PauseView`, 정렬 1100으로 컷씬 가림막보다 위): 메뉴가 열리면 지금 방(구역)의 미션, 목표, 1P·2P 조작, 지금 할 행동과 게임 전체 규칙을 보여 줍니다. 열려 있는 동안 Flow(진행, 컷씬, 연출, 이벤트 처리), 문구 타이머, 음악이 멈춥니다.
+- 사이드 패널과 팝업은 2026-12-05에 지웠습니다.
 - 네트워크 시스템은 로컬 프로토타입 범위 밖이라 없습니다.
 
 ### 게임 흐름 (`GameFlowSystem`, `Assets/Scripts/Flow`)
@@ -76,23 +84,27 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - `Flow.Tick` 순서: 컷씬 → 연출 → (게임플레이 중이고 메뉴가 닫혀 있으면) 아케이드 원정, 방 또는 마녀의 회전 결계 → 흐름 이벤트 처리 → 유닛과 바닥 자리 표시 배치.
 - `GamePhase`: `Ready`, `Transitioning`(컷씬), `Sequence`(연출), `Playing`(게임플레이). 입력은 `Playing`일 때만 게임플레이로 들어갑니다.
 - 각 상황에서 무엇이 일어나는지는 모두 `Flow/EventHandler.cs`에 있습니다.
-- 진행 상황은 아직 화면에 표시하지 않고 `[Run]` 로그로 남깁니다(규칙 안내 문구, 남은 시간, 마녀 대사, 변신). 개발용 키: F2 성공, F3 패배(보스에서는 승리/패배).
+- 진행 상황은 HUD와 대사·안내 UI로 보여 주고 `[Run]` 로그로도 남깁니다. 개발용 키: F2 성공, F3 패배(보스에서는 승리/패배).
 
 ### 미니게임 규칙 (`IMinigameRule`, `Assets/Scripts/Run`)
 
 - 규칙은 판정과 **액터(플레이어) 위치**를 함께 가집니다. 입력(`PlayerInput`: 이동, 행동 키 누름/유지/뗌)을 받아 위치를 움직이고, `Flow.Tick`이 매 프레임 `Units.Place`로 유닛을 그 위치에 놓습니다. 유닛이 스스로 움직이지 않습니다.
 - 좌표는 미니게임 기준점에서의 상대 위치이며 바닥은 XZ 평면입니다. 프로토타입의 보드 좌표를 옮길 때 변환 방법을 규칙 주석에 적습니다.
 - `GetMarkers`로 바닥 자리 표시(플레이어가 설 곳, 지금 행동할 곳)를 내보내면 `GameRunHelper`가 원판으로 그립니다. 1P 주황, 2P 민트, 지금 행동할 곳은 금색입니다.
+- 규칙이 `IRuleVisuals`를 구현하면 `GetVisuals`로 3D 오브젝트(`RuleVisual`: 모델 이름, 위치, 크기, 회전)를 내보내고, `GameRunHelper`가 `Assets/Resources/Visuals`의 모델을 모델별 풀로 그립니다. 지금은 `CartRule`(선로, 광차와 바퀴, 위험물, 2P 마법탄, 1인칭 표적·적 화살, 부서짐 효과, 충돌 시 광차 흔들림과 튕겨 나가는 위험물, 1P 베기 궤적)만 씁니다. 모델 이름이 `@`로 시작하면 `GameRunHelper`가 코드로 만드는 내장 모델입니다(`@slash`: 칼날 궤적).
+- 같은 인터페이스의 `GetHitboxes`는 판정에 쓰는 실제 범위(`RuleHitbox`, 축에 맞춘 상자)를 내보내고 `GameRunHelper`가 모서리 12개로 그립니다. 공격 판정에 높이가 없어서 바닥에 납작한 사각형으로 그립니다. 광차: 일반 주행은 공격하는 순간(1P 베기 범위, 2P 마법 범위), 1인칭은 늘(1P 화면 폭 × 사거리, 2P 조준 너비 × 사거리). 맞혔거나 지금 누르면 맞으면 금색입니다.
+- 광차 1인칭 구간은 표적을 실제 거리만큼 앞(앞 거리 × 0.14)에, 화면 좌우만큼 옆에 세웁니다. 판정은 좌우와 거리로만 하고 높이는 쓰지 않습니다(프로토타입과 다름).
+- 같은 인터페이스의 `GetArrows`는 입력을 받는 칸에서 플레이어가 지금 공격할 수 있는 대상까지의 화살표(`RuleArrow`)를 내보냅니다. `GameRunHelper`가 평평한 화살표 메시로 그립니다(1P 주황, 2P 민트, 지금 누르면 맞으면 금색). 모델은 프로토타입 메시(`Assets/Reference/Meshes`)의 사본입니다.
 - 규칙은 `RuleContext`(형태 Id, 강화 레벨, 목표 횟수, 보스 여부, 시드)로 만듭니다. 형태와 레벨에 따른 판정 보정은 프로토타입 수치를 그대로 씁니다. 마녀의 회전 결계 구역은 형태와 상관없이 기본 무기와 강화 레벨로 판정합니다.
 - 방 규칙은 `RunFlow.CreateRule(room, mode, context)`에서 고릅니다. 광산 `CartRule`, 대장간 `ForgeRule`, 지하 감옥 `PrisonRule`이며, 방으로 쓸 때와 결계 구역(`context.Boss`)으로 쓸 때 규칙이 다릅니다.
 
 | 규칙 | 방 | 결계 구역 (미션 3종 중 하나, 2회) | 원본 |
 | --- | --- | --- | --- |
-| `CartRule` | 탑승 → 선로 → 습격 → 절정(1인칭 조준, `CartCrossfire`) → 제동, 정차선에서 멈추면 성공. 체력 4, 116초 | 광차 제동과 도약 / 유령 선로 / 해골 수문장. 전 선로 틈을 도약해야 1회 | `HellRunawayCart.makeSimulation`, `HellCartCrossfire` |
+| `CartRule` | 탑승 → 선로 → 습격 → 절정(1인칭 조준, `CartCrossfire`) → 제동(자동 감속, 정차선에 닿으면 성공). 체력 4, 86초 | 광차 제동과 도약 / 유령 선로 / 해골 수문장. 전 선로 틈을 도약해야 1회 | `HellRunawayCart.makeSimulation`, `HellCartCrossfire` |
 | `ForgeRule` | 펄펄 대장간 3회 | 펄펄 대장간 / 함께 담금질 / 공명 세 박자 | `buildForge` |
 | `PrisonRule` | 열쇠 세 개(야바위, 금고, 종탑 섞은 순서) | 지정 미션부터 2개 | `buildPrison` |
 
-- 광차 1인칭 조준 구간: 1P W/S 조준 높이(가로 띠), E/Q 속도, SPACE 베기(고블린, 방패 벗긴 해골). 2P 방향키 조준점, I/K 선로, ENTER 사격(유령, 화살, 해골 방패). 마지막 해골 수문장을 쓰러뜨리기 전에는 수문장 앞에서 멈춥니다. 화면 좌표는 광차 앞 바닥에 펼쳐 자리 표시로 그립니다.
+- 광차 1인칭 조준 구간: 1P W/S(또는 E/Q) 속도, SPACE 베기(고블린, 방패 벗긴 해골). 2P ←→ 조준, I/K 선로, ENTER 사격(유령, 화살, 해골 방패). 마지막 해골 수문장을 쓰러뜨리기 전에는 수문장 앞에서 멈춥니다. 1P는 표적이 사거리(SlashRange) 안이면 가장 가까운 것을, 2P는 사거리(WandRange) 안이고 조준점이 급소 너비 안일 때 맞힙니다.
 
 ### 아케이드 (`ArcadeFlow`, `Assets/Scripts/Arcade`)
 
@@ -120,6 +132,15 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 이벤트를 발행하는 곳은 하위 객체의 `Tick`과 입력 Handler, `Main`(런 시작 요청)뿐입니다. `ArcadeFlow.CloseResult`처럼 처리 메서드가 부르는 메서드는 상태만 바꿉니다.
 - 이것은 구독형 이벤트 버스가 아닙니다. 하나의 이벤트는 하나의 처리 메서드로만 갑니다.
 - 클래스 이름이 `EventHandler`가 아닌 이유는 `System.EventHandler`와 이름이 겹치기 때문입니다.
+
+### 사운드 (`GameAudioSystem`, `Assets/Scripts/Audio`)
+
+- 배경 음악: 방과 연출은 `castle.ogg`(음량 0.165), 보스는 `battle.ogg`(0.215). 파일은 `Assets/Resources/Audio`. 곡을 바꿀 때 이전 곡이 멈춘 자리를 기억합니다(프로토타입과 같음). 곡은 `TransitionCovered` 처리 때 정합니다.
+- 효과음은 파일이 없습니다. `SoundSynth`가 프로토타입의 WebAudio 합성(`tone`, `scrape`, 광차 바퀴 반복음)을 같은 수치로 PCM으로 만들고, `GameAudioHelper`가 시작할 때 AudioClip으로 만듭니다. 이름은 `SoundId`(프로토타입 `sound(name)` 이름 그대로), master 음량 0.55.
+- 소리를 내는 곳: 규칙은 `IRuleSounds`(`CartRule`, `PrisonRule`)로 소리를 쌓고 Flow가 입력을 받는 칸의 소리만 재생합니다. 흐름 쪽 소리(시작, 결과, 강화, 패배 변신, 마녀 대사, 결계 회전·저주·카운트다운, 아케이드)는 `EventHandler.cs`, `SequenceFlow`, `WitchHouse`, `ArcadeFlow`가 `Main.Instance.Audio.Play`로 냅니다. 이벤트를 발행하지 않으므로 처리 중에 불러도 됩니다.
+- 마녀 대사는 프로토타입처럼 음성 합성이 없으면 짧은 소리(`witchTaunt`, 명령은 `witchCast`)로 대신합니다.
+- M 키로 소리를 켜고 끕니다(`GameInputBindings.Mute`).
+- ESC 일시정지 중에는 음악과 바퀴 소리가 멈추고, 다시 열면 멈춘 자리부터 이어집니다.
 
 ### 카메라 (`GameCameraSystem`, `Assets/Scripts/Camera`)
 

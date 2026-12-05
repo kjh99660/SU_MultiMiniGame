@@ -11,6 +11,7 @@ public sealed class Main : MonoBehaviour
     public GameMode Mode = GameMode.Campaign;
 
     public GameDataSystem Data;
+    public GameAudioSystem Audio;
     public GameFlowSystem Flow;
     private GameSceneSystem _scene;
     public GameCameraSystem Camera;
@@ -43,6 +44,7 @@ public sealed class Main : MonoBehaviour
     private void InitializeSystems()
     {
         Data = new GameDataSystem();
+        Audio = new GameAudioSystem();
         Flow = new GameFlowSystem();
         _scene = new GameSceneSystem();
         Camera = new GameCameraSystem();
@@ -54,6 +56,7 @@ public sealed class Main : MonoBehaviour
         {
             // UI Helper가 Input을 Command 큐로 잡고, Input의 Handler가 Flow와 UI를 잡으므로 이 순서를 지킨다.
             Data.Initialize();
+            Audio.Initialize();
             Flow.Initialize();
             _scene.Initialize();
             Camera.Initialize();
@@ -83,9 +86,11 @@ public sealed class Main : MonoBehaviour
         if (!IsInitialized) return;
 
         Input.Tick();
-        // 런, 마녀의 집, 컷씬, 흐름 이벤트 처리, 유닛 이동은 Flow.Tick 안에서 이 순서로 진행된다.
+        // 런, 마녀의 집, 컷씬, 흐름 이벤트 처리, 유닛 이동, 규칙의 효과음은 Flow.Tick 안에서 이 순서로 진행된다.
+        // 음악 전환과 광차 바퀴 소리는 Audio.Tick에서 부드럽게 바꾼다.
         Flow.Tick(Time.deltaTime);
-        UI.Tick();
+        Audio.Tick(Time.deltaTime);
+        UI.Tick(Time.deltaTime);
     }
 
     private void OnActiveSceneChanged(Scene previous, Scene next)
@@ -105,6 +110,7 @@ public sealed class Main : MonoBehaviour
         {
             _scene.Bind(next.handle);
             Camera.BindScene();
+            Audio.BindScene();
         }
         else
         {
@@ -166,6 +172,7 @@ public sealed class Main : MonoBehaviour
         Camera?.Shutdown();
         _scene?.Shutdown();
         Flow?.Shutdown();
+        Audio?.Shutdown();
         Data?.Shutdown();
     }
 

@@ -54,6 +54,76 @@ public interface IMinigameRule
     string Hint { get; }
 }
 
+// 규칙이 그리는 3D 오브젝트 하나(광차, 위험물, 발사체, 부서짐 효과 등). 바닥 자리 표시보다 실제 모습에 가깝다.
+public struct RuleVisual
+{
+    // Assets/Resources/Visuals 안의 모델 이름(확장자 없이)
+    public string Model;
+    // 규칙 좌표(미니게임 기준점에서의 상대 위치). 모델의 바닥 기준점
+    public WorldPosition Position;
+    public float Scale;
+    // Y축 회전(도). 0이면 모델의 +z가 맵 안쪽(+z)을 본다.
+    public float Yaw;
+    // X축 회전(도). 바퀴 회전 등
+    public float Pitch;
+}
+
+// 플레이어에서 지금 공격할 수 있는 대상까지 그리는 화살표
+public struct RuleArrow
+{
+    // 규칙 좌표. 화살표 꼬리와 머리
+    public WorldPosition From;
+    public WorldPosition To;
+    // 0 = 1P, 1 = 2P
+    public int Player;
+    // 지금 누르면 맞는다(금색)
+    public bool Ready;
+}
+
+// 공격 판정 범위(히트박스). 판정에 쓰는 실제 범위를 축에 맞춘 상자로 그린다.
+public struct RuleHitbox
+{
+    // 규칙 좌표. 상자의 가운데와 크기
+    public WorldPosition Center;
+    public float SizeX;
+    public float SizeY;
+    public float SizeZ;
+    // 0 = 1P, 1 = 2P
+    public int Player;
+    // 지금 누르면 맞는다, 또는 방금 맞혔다(금색)
+    public bool Active;
+}
+
+// 3D 오브젝트를 그리는 규칙. Flow가 매 프레임 입력을 받는 칸의 오브젝트를 GameRunHelper로 그린다.
+public interface IRuleVisuals
+{
+    void GetVisuals(List<RuleVisual> visuals);
+    // 입력을 받는 칸에서만 부른다.
+    void GetArrows(List<RuleArrow> arrows);
+    // 입력을 받는 칸에서만 부른다.
+    void GetHitboxes(List<RuleHitbox> hitboxes);
+}
+
+// 효과음을 내는 규칙. Flow가 매 프레임 입력을 받는 칸의 소리를 꺼내 GameAudioSystem으로 재생한다.
+// 소리 이름은 SoundId 참고
+public interface IRuleSounds
+{
+    // 쌓인 소리를 sounds에 옮기고 비운다.
+    void DrainSounds(List<string> sounds);
+    // 광차 바퀴 소리 속도. 0이면 멈춤, 1이 최고 속도
+    float Wheels { get; }
+}
+
+// 방(구역)을 시작할 때 화면에 띄우는 소개. 문구는 프로토타입의 미션 설명(verb, description)이다.
+public interface IRuleBrief
+{
+    // 한 줄 목표
+    string Verb { get; }
+    // 1P, 2P가 할 일
+    string Sword { get; }
+    string Wand { get; }
+}
+
 // 규칙들이 같이 쓰는 계산
 public static class RuleMath
 {

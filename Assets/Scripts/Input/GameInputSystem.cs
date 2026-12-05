@@ -5,6 +5,7 @@ public enum GameInputCommandType
 {
     Move,
     Menu,
+    Mute,
     // 개발용
     DebugMinigameSuccess,
     DebugMinigameFailure

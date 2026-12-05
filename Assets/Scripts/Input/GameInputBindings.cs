@@ -50,6 +50,9 @@ public static class GameInputBindings
         }
     };
 
+    // 소리 켜기/끄기
+    public static readonly string[] Mute = { "<Keyboard>/m" };
+
     // 개발용. 입력을 받는 미니게임을 강제로 성공 또는 패배시킨다. 필요 없으면 빈 배열로 둔다.
     public static readonly string[] DebugMinigameSuccess = { "<Keyboard>/f2" };
     public static readonly string[] DebugMinigameFailure = { "<Keyboard>/f3" };

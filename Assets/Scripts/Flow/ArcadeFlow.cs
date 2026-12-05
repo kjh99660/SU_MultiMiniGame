@@ -131,6 +131,7 @@ public sealed class ArcadeFlow
         Relics.Clear();
         Boosters.Clear();
         Boosters.Add(ArcadeCatalog.Lens);
+        Feed.ClearBoard();
         ChapterRoute();
         _visits[0] = "shop";
         _visits[1] = "event";
@@ -265,17 +266,20 @@ public sealed class ArcadeFlow
         _echoArmed = false;
         _swordHold = 0f;
         Enter(ArcadePhase.Intro);
+        if (IsBoss) Play(SoundId.Boss);
 
         string tag = IsBoss ? "최종전" : "관문 " + Stage.ToString("00");
-        Log(tag + ": " + RoomName + " · " + Status);
+        if (IsBoss) Feed.ShowIntro(tag + " · 42초", RoomName, "마녀탄을 지나온 관문 장치로 강화하고, 금빛 박자에 함께 반격하세요. (" + RouteText() + ")", "1P   장치 조작  ·  금빛 박자에 SPACE", "2P   장치 조작  ·  금빛 박자에 ENTER", IntroTime);
+        else Feed.ShowIntro(tag + " · " + Clock.ToString("0") + "초", RoomName, Current.Verb, "1P   " + Current.Sword, "2P   " + Current.Wand, IntroTime);
+        Log(tag + ": " + RoomName + " · " + Status, false);
         if (IsBoss)
         {
-            Log("마녀탄을 장치로 강화하고 금빛 박자에 1P SPACE, 2P ENTER로 반격! (" + RouteText() + ")");
+            Log("마녀탄을 장치로 강화하고 금빛 박자에 1P SPACE, 2P ENTER로 반격! (" + RouteText() + ")", false);
         }
         else
         {
             ArcadeGame game = Current;
-            Log(game.Verb + " · 1P " + game.Sword + " · 2P " + game.Wand);
+            Log(game.Verb + " · 1P " + game.Sword + " · 2P " + game.Wand, false);
         }
 
         if (!IsBoss && CountBooster("ticket") > 0) Log("거울 극장 입장권: W 또는 ↑로 직접 연습");
@@ -306,12 +310,23 @@ public sealed class ArcadeFlow
         Phase = phase;
         _age = 0f;
         _countdownShown = -1;
+        // 진행 기록은 관문 밖(보상, 상점, 이벤트, 결과)에서만 보인다.
+        Feed.BoardVisible = phase != ArcadePhase.Intro && phase != ArcadePhase.Countdown && phase != ArcadePhase.Play && phase != ArcadePhase.Practice && phase != ArcadePhase.Idle;
         if (_flow != null) _flow.Run.ActiveSlot = phase == ArcadePhase.Play || phase == ArcadePhase.Practice ? 0 : -1;
     }
 
-    private void Log(string message)
+    private static void Play(string sound)
+    {
+        Main.Instance.Audio.Play(sound);
+    }
+
+    private static UIFeed Feed => Main.Instance.UI.Feed;
+
+    // 로그와 함께 화면 오른쪽 진행 기록에도 남긴다.
+    private void Log(string message, bool board = true)
     {
         _flow?.Stages.Log("[아케이드] " + message);
+        if (board) Feed.Post(message);
     }
 
     // 개발용. 진행 중인 관문의 결과를 강제로 낸다.
@@ -350,20 +365,28 @@ public sealed class ArcadeFlow
         {
             case ArcadePhase.Intro:
                 if (!IsBoss && upEdge && _age > 0.12f && Consume("ticket")) StartPractice();
-                else if (_age >= IntroTime || _age > 0.25f && action) Enter(ArcadePhase.Countdown);
+                else if (_age >= IntroTime || _age > 0.25f && action)
+                {
+                    Feed.HideIntro();
+                    Enter(ArcadePhase.Countdown);
+                }
                 break;
 
             case ArcadePhase.Countdown:
                 int count = 3 - (int)Math.Floor(_age);
                 if (_age >= CountdownTime)
                 {
-                    Log("시작!");
+                    Play(SoundId.Go);
+                    Feed.ShowBanner("시작!", BannerTone.Normal, 0.8f);
+                    Log("시작!", false);
                     Enter(ArcadePhase.Play);
                 }
                 else if (count != _countdownShown)
                 {
                     _countdownShown = count;
-                    Log(count.ToString());
+                    Play(SoundId.Count);
+                    Feed.ShowBanner(count.ToString(), BannerTone.Normal, 0.9f);
+                    Log(count.ToString(), false);
                 }
                 break;
 
@@ -406,12 +429,14 @@ public sealed class ArcadeFlow
                 {
                     if (_age <= 0.16f || !inputs[i].Action || _strikes[i]) continue;
                     _strikes[i] = true;
+                    Play(i == 0 ? SoundId.Hit : SoundId.Spell);
                     Log((i + 1) + "P 일격!");
                 }
 
                 if (_strikes[0] && _strikes[1])
                 {
                     Enter(ArcadePhase.FinalBlow);
+                    Play(SoundId.Boss);
                     Log("함께, 마지막 일격!");
                 }
                 break;
@@ -447,6 +472,7 @@ public sealed class ArcadeFlow
     {
         _flow.Run.ReplaceRule(0, CreateRule(RoomSeed ^ 0x5bd1e995));
         Clock = _flow.Run.GetRule(0).Duration;
+        Feed.HideIntro();
         Enter(ArcadePhase.Practice);
         Log("연습 시작! 체력은 줄지 않아요.");
     }
@@ -567,6 +593,8 @@ public sealed class ArcadeFlow
         }
 
         p1 = SwordEcho(dt, p1);
+        if (p1.Action) Play(SoundId.Hit);
+        if (p2.Action) Play(SoundId.Spell);
         bool settled = Settled(rule);
         float step = settled ? dt : Math.Min(dt, Clock);
         if (!settled) Clock = Math.Max(0f, Clock - step);
@@ -615,6 +643,8 @@ public sealed class ArcadeFlow
         _cleared = win;
         _pendingResult = win ? MinigameResult.Success : MinigameResult.Failure;
         _emergencyArmed = 0f;
+        Play(win ? SoundId.Win : SoundId.Lose);
+        Feed.ShowBanner(win ? (IsBoss ? "마녀의 결계 돌파!" : "돌파!") : "관문 실패", win ? BannerTone.Good : BannerTone.Bad, 1.8f);
         Log(win ? (IsBoss ? "마녀의 결계 돌파!" : "돌파!") : "관문 실패");
         Enter(ArcadePhase.Reaction);
     }
@@ -656,6 +686,7 @@ public sealed class ArcadeFlow
         StampScore(false, out int chips, out int points, out int gold, out string extras);
         Cleared++;
         Enter(ArcadePhase.Payout);
+        Play(SoundId.Coin);
         Log(Combo + "연속 돌파 · 관문 " + Stage.ToString("00") + " 돌파! " + chips + " × " + Mult.ToString("0.0") + " = " + points + " · +" + gold + " 금화" + extras);
     }
 
@@ -699,6 +730,7 @@ public sealed class ArcadeFlow
 
     private void RequestRoom()
     {
+        Play(SoundId.Door);
         Enter(ArcadePhase.Idle);
         _flow.Enqueue(new ArcadeRoomRequestedEvent());
     }
@@ -733,6 +765,7 @@ public sealed class ArcadeFlow
         int previous = _best;
         _best = Math.Max(_best, Score);
         Enter(win ? ArcadePhase.Victory : ArcadePhase.Defeat);
+        Feed.ShowBanner(win ? "지옥성 함락!" : "원정 종료", win ? BannerTone.Good : BannerTone.Bad, 3f);
 
         string path = "";
         for (int i = 0; i < Math.Min(Stage, StageCount); i++) path += (i > 0 ? " › " : "") + Route[i].Name;
@@ -804,6 +837,7 @@ public sealed class ArcadeFlow
             Coins -= item.Price;
             _sold.Add(index);
             Acquire(item);
+            Play(SoundId.Coin);
             _locked[0] = _locked[1] = false;
             _voteDelay = 0f;
             Log(item.Name + " 획득 · −" + item.Price + " 금화" + (item.Id == "wick" ? " · 모래시계 +1" : "") + " · 남은 " + Coins + "G");
@@ -826,12 +860,18 @@ public sealed class ArcadeFlow
         for (int i = 0; i < 2; i++)
         {
             int d = Direction(Edge(inputs[i].X, _lastX[i]), Edge(inputs[i].Y, _lastY[i]));
-            if (d != 0 && !_locked[i]) _cursor[i] = (_cursor[i] + d + count) % count;
+            if (d != 0 && !_locked[i])
+            {
+                _cursor[i] = (_cursor[i] + d + count) % count;
+                Play(SoundId.Flip);
+            }
+
             if (!inputs[i].Action) continue;
 
             string reason = ShopClosed(_cursor[i]);
             if (reason != "") Log(reason);
             else _locked[i] = !_locked[i];
+            Play(SoundId.Confirm);
         }
 
         if (_locked[0] && _locked[1])
@@ -999,12 +1039,18 @@ public sealed class ArcadeFlow
         {
             int d = Direction(Edge(inputs[i].X, _lastX[i]), Edge(inputs[i].Y, _lastY[i]));
             int target = d > 0 ? 1 : 0;
-            if (d != 0 && !_locked[i] && target != _cursor[i]) _cursor[i] = target;
+            if (d != 0 && !_locked[i] && target != _cursor[i])
+            {
+                _cursor[i] = target;
+                Play(SoundId.Flip);
+            }
+
             if (!inputs[i].Action) continue;
 
             Branch branch = _branches[_cursor[i]];
             if (branch.Cost > Coins) Log("금화가 부족해요.");
             else _locked[i] = !_locked[i];
+            Play(SoundId.Confirm);
         }
 
         if (_locked[0] && _locked[1])
