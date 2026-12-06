@@ -1,0 +1,9 @@
+newmtl stone
+Kd 0.360 0.320 0.420
+
+newmtl stone_dark
+Kd 0.250 0.220 0.300
+
+newmtl coal
+Kd 0.620 0.160 0.080
+

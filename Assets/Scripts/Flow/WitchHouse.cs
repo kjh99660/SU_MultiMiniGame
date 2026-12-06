@@ -34,6 +34,8 @@ public sealed class WitchHouse
     private const float CountDuration = 3f;
     private const float CloseDuration = 0.9f;
     private const float TurnWarning = 1.82f;
+    // 한 구역에 머무는 최소 시간(개발 담당 지시 2026-12-06). 구역을 다 깨면 이보다 일찍 돈다.
+    private const float MinVisit = 20f;
     private const float CurseWarning = 1.76f;
     private const float CommandDuration = 1.22f;
     // HellDemoTransform3D.timeline
@@ -139,7 +141,8 @@ public sealed class WitchHouse
 
     private static float VisitLimit(int sector)
     {
-        return sector == 1 ? 17f : 11.5f;
+        // 프로토타입은 17초(가운데)·11.5초였다. 최소 MinVisit초
+        return Math.Max(MinVisit, sector == 1 ? 17f : 11.5f);
     }
 
     private static bool IsCleared(RunFlow run, int sector)
@@ -288,7 +291,8 @@ public sealed class WitchHouse
         bool canTurn = AnyOtherUncleared(run);
         bool dueForTurn = canTurn && _visitTime >= VisitLimit(Sector) - TurnWarning;
         if (SpellReady(run) && (_spellCount == 0 || !dueForTurn)) Announce(WitchTalkKind.Curse, CurseWarning, Sector, flow);
-        else if (dueForTurn || canTurn && rule.Complete > _visitUnits) AnnounceTurn(run, TurnWarning, flow);
+        // 한 번 성공하면 돌던 프로토타입 규칙도 최소 시간이 지난 뒤에만
+        else if (dueForTurn || canTurn && rule.Complete > _visitUnits && _visitTime >= MinVisit - TurnWarning) AnnounceTurn(run, TurnWarning, flow);
     }
 
     private bool AnyOtherUncleared(RunFlow run)

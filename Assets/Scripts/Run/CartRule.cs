@@ -13,6 +13,13 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float JumpLanding = 0.55f;
     private const float RiderSpeed = 2.55f;
     private const float CartContact = 1.35f;
+    // 1P 베기 범위(앞 거리). 프로토타입은 -0.12 ~ melee였으나 광차 몸체와 겹쳐 보여 진행 방향으로 옮겼다.
+    // 적(모두 광차를 향해 오는 탈것)은 CartContact에서 부딪히므로 앞쪽 끝을 1.0으로 당겨도 놓치는 적은 없다.
+    private const float MeleeNear = 1.0f;
+    private const float MeleeShift = 2.0f;
+
+    // 적 대기 동작(idle) 시계. 일시정지 중에는 Tick이 불리지 않아 멈춘다.
+    private float _clock;
     private const float WarningRange = 31f;
     private const float BoostGain = 1.35f;
     private const float BoostMax = 2f;
@@ -438,9 +445,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             }
 
             hazard.Warning = !Resolved(hazard) && hazard.Ahead <= WarningRange && hazard.Ahead >= -0.65f;
-            bool valid = Attackable(hazard) && hazard.Ahead >= -0.12f;
+            bool valid = Attackable(hazard) && hazard.Ahead >= (hazard.Role == 0 ? MeleeNear : -0.12f);
             float closing = _speed + (hazard.Status == HazardStatus.Ahead ? RiderSpeed : 0f);
-            hazard.Armed = valid && !hazard.Pending && hazard.Ahead <= (hazard.Role == 0 ? _melee + closing * 0.18f : _reach);
+            hazard.Armed = valid && !hazard.Pending && hazard.Ahead <= (hazard.Role == 0 ? MeleeFar + closing * 0.18f : _reach);
         }
     }
 
@@ -486,6 +493,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     public MinigameResult Tick(float deltaTime, PlayerInput p1, PlayerInput p2)
     {
+        _clock += deltaTime;
         if (_trial && Complete >= Needed) return MinigameResult.Success;
         if (_phase == Phase.Won) return MinigameResult.Success;
         if (_phase == Phase.Lost) return MinigameResult.Failure;
@@ -665,7 +673,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             {
                 Hazard enemy = Find(swipe.TargetId);
                 bool valid = enemy != null && Attackable(enemy) && enemy.Role == 0;
-                if (valid && enemy.Ahead <= _melee && enemy.Ahead >= -0.12f && Math.Abs(enemy.Lane - _lane) <= _laneHit)
+                if (valid && enemy.Ahead <= MeleeFar && enemy.Ahead >= MeleeNear && Math.Abs(enemy.Lane - _lane) <= _laneHit)
                 {
                     swipe.Done = true;
                     swipe.Hit = true;
@@ -902,6 +910,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         Finish(true, "stopped");
     }
 
+    private float MeleeFar => _melee + MeleeShift;
+
     private bool Cockpit => _crossfire != null && _phase == Phase.Climax;
 
     // 결계 구역에서 목표를 채우면 true
@@ -1092,6 +1102,55 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         }
     }
 
+    private enum IdleKind
+    {
+        Goblin,
+        Ghost,
+        Skeleton
+    }
+
+    // 1인칭 표적은 움직이므로 위치 대신 객체마다 고정된 값으로 박자를 어긋나게 한다.
+    private static float IdleSeed(CartCrossfire.Target target)
+    {
+        return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(target) % 97;
+    }
+
+    // 적 대기 동작(idle). 모델은 그대로 두고 위치·회전·크기를 시간에 따라 흔든다. seed로 적마다 박자를 어긋나게 한다.
+    // 고블린: 통통 뛰며 좌우로 고개(몸)를 돌린다. 유령: 위아래로 떠다니며 천천히 흔들리고 숨 쉬듯 커졌다 작아진다.
+    // 해골: 덜그럭거리며 앞뒤로 까딱인다. 방패는 해골과 같이 움직인다.
+    private void AddIdle(List<RuleVisual> visuals, string model, float x, float y, float z, IdleKind kind, float seed, bool shield = false, float shieldY = 0.7f)
+    {
+        float t = _clock + seed * 0.73f;
+        float lift;
+        float yaw;
+        float pitch;
+        float scale;
+        switch (kind)
+        {
+            case IdleKind.Goblin:
+                lift = Math.Abs((float)Math.Sin(t * 5.2f)) * 0.07f;
+                yaw = (float)Math.Sin(t * 1.7f) * 10f;
+                pitch = (float)Math.Sin(t * 10.4f) * 2.5f;
+                scale = 1f + (float)Math.Cos(t * 10.4f) * 0.025f;
+                break;
+            case IdleKind.Ghost:
+                lift = 0.08f + (float)Math.Sin(t * 2.3f) * 0.09f;
+                yaw = (float)Math.Sin(t * 0.9f) * 16f;
+                pitch = (float)Math.Sin(t * 2.3f + 1f) * 5f;
+                scale = 1f + (float)Math.Sin(t * 1.6f) * 0.04f;
+                break;
+            default:
+                lift = Math.Abs((float)Math.Sin(t * 8f)) * 0.025f;
+                yaw = (float)Math.Sin(t * 2.6f) * 6f;
+                pitch = (float)Math.Sin(t * 3.1f) * 4f;
+                scale = 1f;
+                break;
+        }
+
+        Add(visuals, model, x, y + lift, z, ModelScale * scale, 180f + yaw, pitch);
+        if (shield) Add(visuals, "runaway_monster_shield", x, shieldY + lift, z - 0.25f, ModelScale, 180f + yaw, pitch);
+    }
+
     // 1인칭 화면 좌우(x)와 앞 거리를 규칙 좌표로. 높이는 고정값(판정에 높이가 없다)
     private static WorldPosition AimWorld(float x, float ahead, float height)
     {
@@ -1189,17 +1248,17 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
                     for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, BoulderModels[(hazard.Id + j) % BoulderModels.Length], LaneX(hazard.Lanes[j]), 0f, z, ModelScale, (hazard.Id * 67 + j * 113) % 360);
                     break;
                 case HazardType.Pit:
-                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_broken_rail", LaneX(hazard.Lanes[j]), 0.05f, z);
+                    // 끊긴 선로 아래 검은 낭떠러지(선로 한 칸 폭, 틈 길이)
+                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_chasm", LaneX(hazard.Lanes[j]), 0f, z, 1f);
                     break;
                 case HazardType.Monster:
-                    Add(visuals, "runaway_monster", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_monster", LaneX(hazard.Lane), 0f, z, IdleKind.Goblin, hazard.Id);
                     break;
                 case HazardType.Ward:
-                    Add(visuals, "runaway_ward", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_ward", LaneX(hazard.Lane), 0f, z, IdleKind.Ghost, hazard.Id);
                     break;
                 default:
-                    Add(visuals, "runaway_skeleton", LaneX(hazard.Lane), 0f, z, ModelScale, 180f);
-                    if (hazard.Shielded) Add(visuals, "runaway_monster_shield", LaneX(hazard.Lane), 0.7f, z - 0.25f, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_skeleton", LaneX(hazard.Lane), 0f, z, IdleKind.Skeleton, hazard.Id, hazard.Shielded);
                     break;
             }
         }
@@ -1226,7 +1285,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             Hazard enemy = Find(swipe.TargetId);
             WorldPosition target = enemy != null
                 ? new WorldPosition(LaneX(enemy.Lane), 0.9f, AheadZ(enemy.Ahead))
-                : new WorldPosition(LaneX(_lane) + SeatX(0), 0.9f, AheadZ(_melee * 0.6f));
+                : new WorldPosition(LaneX(_lane) + SeatX(0), 0.9f, AheadZ((MeleeNear + MeleeFar) * 0.5f));
             AddSlash(visuals, Chest(0), target, swipe.Age / SlashTime);
         }
 
@@ -1269,17 +1328,16 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             switch (target.Type)
             {
                 case CartCrossfire.TargetType.Goblin:
-                    Add(visuals, "runaway_monster", weak.X, y, weak.Z, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_monster", weak.X, y, weak.Z, IdleKind.Goblin, IdleSeed(target));
                     break;
                 case CartCrossfire.TargetType.Ghost:
-                    Add(visuals, "runaway_ward", weak.X, y, weak.Z, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_ward", weak.X, y, weak.Z, IdleKind.Ghost, IdleSeed(target));
                     break;
                 case CartCrossfire.TargetType.Bolt:
                     Add(visuals, "spectral_bolt", weak.X, y, weak.Z, 0.8f, 180f);
                     break;
                 default:
-                    Add(visuals, "runaway_skeleton", weak.X, y, weak.Z, ModelScale, 180f);
-                    if (target.Shielded) Add(visuals, "runaway_monster_shield", weak.X, 0.7f, weak.Z - 0.25f, ModelScale, 180f);
+                    AddIdle(visuals, "runaway_skeleton", weak.X, y, weak.Z, IdleKind.Skeleton, IdleSeed(target), target.Shielded, 0.7f);
                     break;
             }
         }
@@ -1464,7 +1522,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     }
 
     // 판정에 쓰는 실제 범위(바닥 평면: 좌우 × 앞 거리).
-    // 일반 주행: 공격하는 순간 보인다. 1P 베기는 지금 선로 ±_laneHit, 앞 -0.12 ~ _melee. 2P 마법은 쏜 선로 ± 허용폭, 앞 _reach까지(겨눈 대상에 날아간다)
+    // 일반 주행: 공격하는 순간 보인다. 1P 베기는 지금 선로 ±_laneHit, 앞 MeleeNear ~ MeleeFar. 2P 마법은 쏜 선로 ± 허용폭, 앞 _reach까지(겨눈 대상에 날아간다)
     // 1인칭: 늘 보인다. 1P는 화면 폭 전체 × 앞 SlashRange, 2P는 조준점 ± 급소 너비 × 앞 WandRange
     public void GetHitboxes(List<RuleHitbox> hitboxes)
     {
@@ -1489,7 +1547,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         {
             float x = LaneX(_lane) + Shake;
             float half = _laneHit * LaneSpacing;
-            hitboxes.Add(Rect(x - half, x + half, AheadZ(-0.12f), AheadZ(_melee), 0, swipe.Hit));
+            hitboxes.Add(Rect(x - half, x + half, AheadZ(MeleeNear), AheadZ(MeleeFar), 0, swipe.Hit));
         }
 
         Attack bolt = _combat[1];

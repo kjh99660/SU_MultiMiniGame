@@ -1,0 +1,12 @@
+newmtl vault_iron
+Kd 0.360 0.330 0.420
+
+newmtl vault_frame
+Kd 0.216 0.173 0.255
+
+newmtl vault_gold
+Kd 1.000 0.840 0.300
+
+newmtl hole
+Kd 0.080 0.060 0.100
+

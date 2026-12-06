@@ -28,16 +28,30 @@ public sealed class DialogueView : IUIView<DialogueModel>
     {
         RectTransform root = UIBuild.Fill("Dialogue", canvas);
 
-        // 방 소개 카드
-        RectTransform intro = UIBuild.Rect("Intro", root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(1180f, 380f));
+        // 방 소개 카드. 위쪽 큰 글자(배너, y 170 위)와 아래쪽 HUD 안내(y -320 아래)를 피해 그 사이에 둔다.
+        // 설명(Verb)은 길이에 따라 글자 크기를 줄여(18~28) 칸 안에 넣고, 조작법 두 줄은 카드 아래에 따로 둔다.
+        RectTransform intro = UIBuild.Rect("Intro", root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -75f), new Vector2(1180f, 480f));
         UIBuild.Panel(intro, new Color(0.07f, 0.05f, 0.09f, 0.9f));
         _intro = intro.gameObject.AddComponent<CanvasGroup>();
         _intro.blocksRaycasts = false;
-        _introHeading = UIBuild.Label(UIBuild.Rect("Heading", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(-60f, 40f)), 30, UIBuild.Gold, TextAnchor.MiddleCenter);
-        _introTitle = UIBuild.Label(UIBuild.Rect("Title", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(-60f, 76f)), 60, UIBuild.Paper, TextAnchor.MiddleCenter, true);
-        _introVerb = UIBuild.Label(UIBuild.Rect("Verb", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -154f), new Vector2(-90f, 90f)), 28, UIBuild.Paper, TextAnchor.UpperCenter);
-        _introSword = UIBuild.Label(UIBuild.Rect("Sword", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 84f), new Vector2(-90f, 46f)), 32, UIBuild.Sword, TextAnchor.MiddleLeft, true);
-        _introWand = UIBuild.Label(UIBuild.Rect("Wand", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(-90f, 46f)), 32, UIBuild.Wand, TextAnchor.MiddleLeft, true);
+        _introHeading = UIBuild.Label(UIBuild.Rect("Heading", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(-60f, 36f)), 28, UIBuild.Gold, TextAnchor.MiddleCenter);
+        _introTitle = UIBuild.Label(UIBuild.Rect("Title", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -56f), new Vector2(-60f, 66f)), 54, UIBuild.Paper, TextAnchor.MiddleCenter, true);
+        _introVerb = UIBuild.Label(UIBuild.Rect("Verb", intro, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -132f), new Vector2(-90f, 216f)), 28, UIBuild.Paper, TextAnchor.UpperCenter);
+        _introVerb.resizeTextForBestFit = true;
+        _introVerb.resizeTextMinSize = 18;
+        _introVerb.resizeTextMaxSize = 28;
+        _introVerb.verticalOverflow = VerticalWrapMode.Truncate;
+        _introSword = UIBuild.Label(UIBuild.Rect("Sword", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 70f), new Vector2(-90f, 44f)), 30, UIBuild.Sword, TextAnchor.MiddleLeft, true);
+        _introWand = UIBuild.Label(UIBuild.Rect("Wand", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(-90f, 44f)), 30, UIBuild.Wand, TextAnchor.MiddleLeft, true);
+        // 조작법은 한 줄. 길면 글자를 줄인다(20~30).
+        Text[] controls = { _introSword, _introWand };
+        for (int i = 0; i < controls.Length; i++)
+        {
+            controls[i].resizeTextForBestFit = true;
+            controls[i].resizeTextMinSize = 20;
+            controls[i].resizeTextMaxSize = 30;
+            controls[i].verticalOverflow = VerticalWrapMode.Truncate;
+        }
         intro.gameObject.SetActive(false);
 
         // 큰 글자

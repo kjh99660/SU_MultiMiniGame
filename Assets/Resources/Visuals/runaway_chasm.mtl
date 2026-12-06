@@ -1,0 +1,18 @@
+newmtl abyss
+Kd 0.015 0.010 0.025
+
+newmtl abyss_wall
+Kd 0.090 0.070 0.110
+
+newmtl rim_rock
+Kd 0.270 0.230 0.300
+
+newmtl rim_rock_dark
+Kd 0.180 0.150 0.210
+
+newmtl rail_stub
+Kd 0.522 0.478 0.576
+
+newmtl tie_stub
+Kd 0.500 0.340 0.260
+

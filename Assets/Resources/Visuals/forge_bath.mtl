@@ -1,0 +1,9 @@
+newmtl wood
+Kd 0.659 0.459 0.361
+
+newmtl water
+Kd 0.270 0.500 0.780
+
+newmtl iron
+Kd 0.216 0.173 0.255
+

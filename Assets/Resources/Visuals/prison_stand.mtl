@@ -1,0 +1,6 @@
+newmtl stand
+Kd 0.300 0.270 0.350
+
+newmtl stand_top
+Kd 0.216 0.173 0.255
+
