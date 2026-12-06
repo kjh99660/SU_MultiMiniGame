@@ -3,11 +3,11 @@ using System.Collections.Generic;
 
 // 미친 폭주 광차 규칙. 프로토타입 HTML의 HellRunawayCart(makeSimulation)를 옮겼다.
 // 두 사람이 같은 광차를 탄다. 1P W/S 속도, SPACE 도약(틈 앞)과 베기(고블린, 해골 방패). 2P ←→ 선로 전환, ENTER 마법(유령, 해골)
-// 방: 광차에 올라탄 뒤 선로 → 습격 → 절정(1인칭 조준, CartCrossfire) → 제동 구간에서 광차가 스스로 감속해 정차선에 멈추면 성공. 체력 4, 86초
-// 절정 구간 조작: 1P W/S(또는 E/Q) 속도, SPACE 베기(사거리 안). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
+// 방: 광차에 올라탄 뒤 선로 → 습격 → 결전(1인칭 조준, CartCrossfire) → 짧은 제동 구간에서 광차가 스스로 감속해 정차선에 멈추면 성공(안내 없음). 체력 4, 86초
+// 결전 구간 조작: 1P W/S(또는 E/Q) 속도, SPACE 베기(사거리 안). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
 // 결계 구역(trial): 짧은 코스를 2번 통과. 전 선로 틈을 도약으로 넘어야 1회로 친다. 체력 3, 체력이 다 되면 코스를 다시 시작. 1인칭 조준 없음
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 자리 표시로 그린다.
-public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals
+public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues
 {
     private const float GapRadius = 2.07f;
     private const float JumpLanding = 0.55f;
@@ -34,7 +34,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float RailsLength = 104f;
     private const float AmbushLength = CartCrossfire.Start;
     private const float ClimaxLength = CartCrossfire.End;
-    private const float FinishLength = CartCrossfire.Finish;
+    // 결전이 끝난 뒤 정차선까지(프로토타입은 CartCrossfire.Finish 477, 45만큼). 게임 요소가 없어 짧게 줄였다.
+    private const float FinishLength = ClimaxLength + 12f;
 
     // 화면 배치(임시값)
     private const float LaneSpacing = 1.5f;
@@ -47,6 +48,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float AimDistance = 0.14f;
     // 3D 모델(Resources/Visuals, 프로토타입 메시) 배치. 임시값
     private const float ModelScale = 0.55f;
+    // 해골 수문장(결전의 마지막 적, 결계 「해골 수문장」의 적)은 다른 적보다 크게 그린다. 판정 범위는 그대로
+    private const float GateScale = 1.5f;
     // 광차 바닥(타는 사람의 발) 높이, 도약 높이, 선로 전환 홉 높이
     private const float CartFloor = 0.45f;
     private const float JumpHeight = 1.1f;
@@ -81,9 +84,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private static readonly string[] TrialNames = { "광차 제동과 도약", "유령 선로", "해골 수문장" };
     private static readonly string[] TrialVerbs =
     {
-        "끊어진 선로 앞에서 SPACE 표지가 밝아질 때 도약하세요.",
-        "광차로 틈을 뛰어넘고, 2P가 유령을 물리치세요.",
-        "광차로 틈을 뛰어넘고, 방패와 해골을 차례로 무너뜨리세요."
+        "끊어진 선로가 다가오면 바닥에 빨간 화살표가 깜빡여요.\n그때 1P가 SPACE를 눌러 세 선로가 모두 끊긴 틈을 뛰어넘어요.",
+        "광차로 틈을 뛰어넘으며 달려요.\n앞을 막는 유령은 2P가 ENTER 마법으로 물리쳐요.",
+        "광차로 틈을 뛰어넘고 해골 수문장을 쓰러뜨려요.\n2P가 마법으로 방패를 깨면 1P가 칼로 마무리해요."
     };
 
     private enum HazardType
@@ -161,6 +164,25 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     }
 
     private readonly List<Burst> _bursts = new List<Burst>();
+
+    // 처치되어 날아가는 적(모델, 선로, 거리, 나이)
+    private sealed class Defeat
+    {
+        public string Model;
+        public float Lane;
+        public float At;
+        public float Age;
+        public float Side;
+    }
+
+    private const float DefeatTime = 0.55f;
+    private const float DustTime = 0.45f;
+    private readonly List<Defeat> _defeats = new List<Defeat>();
+    // 착지 흙먼지 나이(음수면 없음)
+    private float _dust = -1f;
+    private readonly List<RuleCue> _cues = new List<RuleCue>();
+    // "점프!" 예고를 이미 띄운 틈
+    private readonly HashSet<int> _pitCalled = new HashSet<int>();
 
     // 광차와 부딪힌 위험물. Model이 있으면 튕겨 나가는 모습을 그린다.
     private sealed class Crash
@@ -277,9 +299,10 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     // 방 제한시간: 프로토타입 116초에서 30초 줄임(2026-12-05 결정)
     public float Duration => _trial ? 84f : 86f;
 
-    public string Verb => _trial ? TrialVerbs[_mode] : "같은 광차를 몰아 틈을 건너고, 힘을 합쳐 해골 수문장을 뚫으세요. 마지막엔 광차가 알아서 멈춰요.";
-    public string Sword => _trial ? "1P   W·S 속도  ·  SPACE 베기와 도약" : "1P   W·S 속도  ·  SPACE 베기와 도약   (절정: 사거리 안 적을 SPACE)";
-    public string Wand => _trial ? "2P   ←→ 선로 바꾸기  ·  ENTER 마법" : "2P   ←→ 선로 바꾸기  ·  ENTER 마법   (절정: ←→ 조준, I·K 선로)";
+    // 소개 문구는 한 문장마다 줄을 바꾼다(소개 카드와 ESC 규칙 화면).
+    public string Verb => _trial ? TrialVerbs[_mode] : "두 사람이 한 광차를 타고 끝까지 달려요.\n2P는 ←→로 선로를 바꿔 바위를 피하고, 1P는 끊어진 선로 앞에서 SPACE로 뛰어넘어요.\n고블린은 1P가 칼로, 유령은 2P가 마법으로 물리쳐요.\n마지막 결전에서는 해골 수문장을 함께 쓰러뜨려야 해요.\n수문장을 쓰러뜨리면 광차가 알아서 멈춰요.";
+    public string Sword => _trial ? "1P   W·S 속도  ·  SPACE 베기·도약" : "1P   W·S 속도  ·  SPACE 베기·도약   (결전: 사거리 안의 적에게 SPACE)";
+    public string Wand => _trial ? "2P   ←→ 선로 바꾸기  ·  ENTER 마법" : "2P   ←→ 선로 바꾸기  ·  ENTER 마법   (결전: ←→ 조준, I·K 선로 바꾸기)";
 
     // 프로토타입: 결과가 나오면 바퀴 소리를 끈다.
     public float Wheels => _phase == Phase.Rails || _phase == Phase.Ambush || _phase == Phase.Climax || _phase == Phase.Braking ? _speed / _max : 0f;
@@ -301,8 +324,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             switch (_phase)
             {
                 case Phase.Boarding: return "두 사람 모두 광차에 타요 (이동해서 자리로)" + hp;
-                case Phase.Braking: return "제동 중 · 정차선까지 자동 정차" + hp;
-                case Phase.Resolving: return (_result ? "정차 성공" : _reason == "timeout" ? "시간 초과" : "광차 파손") + hp;
+                // 제동은 게임 요소가 아니라 안내를 띄우지 않는다.
+                case Phase.Braking: return null;
+                case Phase.Resolving: return _result ? null : (_reason == "timeout" ? "시간 초과" : "광차 파손") + hp;
             }
 
             if (Cockpit)
@@ -484,6 +508,10 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
         _hp--;
         _sounds.Add(SoundId.CartHit);
+        _cues.Add(RuleCue.Shake(0.22f, 0.35f));
+        _cues.Add(RuleCue.Flash(0.9f, 0.2f, 0.2f, 0.28f, 0.3f));
+        _cues.Add(RuleCue.Hurt(0));
+        _cues.Add(RuleCue.Hurt(1));
         if (_boost > 0f)
         {
             _speed = Math.Max(0f, _speed - _boost);
@@ -505,6 +533,15 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         for (int i = 0; i < 2; i++) _cooldown[i] = Math.Max(0f, _cooldown[i] - deltaTime);
         for (int i = 0; i < _bursts.Count; i++) _bursts[i].Age += deltaTime;
         _bursts.RemoveAll(burst => burst.Age >= BurstTime);
+        for (int i = 0; i < _defeats.Count; i++) _defeats[i].Age += deltaTime;
+        _defeats.RemoveAll(defeat => defeat.Age >= DefeatTime);
+        if (_dust >= 0f)
+        {
+            _dust += deltaTime;
+            if (_dust >= DustTime) _dust = -1f;
+        }
+
+        CallPits();
         for (int i = 0; i < _crashes.Count; i++) _crashes[i].Age += deltaTime;
         _crashes.RemoveAll(crash => crash.Age >= CrashTime);
         _shake = Math.Max(0f, _shake - deltaTime);
@@ -620,6 +657,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
         _sounds.Add(SoundId.CartBreak);
         _bursts.Add(new Burst { Lane = enemy.Lane, At = enemy.At });
+        _defeats.Add(new Defeat { Model = HazardModel(enemy), Lane = enemy.Lane, At = enemy.At, Side = enemy.Lane < 1f ? -1f : 1f });
+        _cues.Add(RuleCue.Hitstop(0.05f));
+        _cues.Add(RuleCue.Shake(0.07f, 0.15f));
         enemy.Status = HazardStatus.Broken;
         enemy.Armed = false;
         Boost();
@@ -639,6 +679,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             if (enemy != null) enemy.Pending = true;
 
             _sounds.Add(i == 0 ? SoundId.CartSwing : SoundId.CartBolt);
+            _cues.Add(RuleCue.Act(i));
             if (i == 0)
             {
                 _combat[0] = new Attack { Duration = 0.51f, TargetId = enemy != null ? enemy.Id : -1 };
@@ -774,6 +815,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         _jumpTarget = pit;
         _jumpAge = 0f;
         _sounds.Add(SoundId.CartJump);
+        _cues.Add(RuleCue.Act(0));
         return true;
     }
 
@@ -790,6 +832,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         if (landing >= 1f)
         {
             _sounds.Add(SoundId.CartLand);
+            _dust = 0f;
+            _cues.Add(RuleCue.Shake(0.08f, 0.18f));
             _jumpTarget = -1;
             _jumpAge = 0f;
         }
@@ -919,13 +963,13 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     {
         bool cockpit = Cockpit;
         bool jumping = !cockpit && BeginJump(p1);
-        // 절정 구간도 W/S로 속도를 바꾼다(높이 조준이 없어서). E/Q도 그대로 쓴다.
+        // 결전 구간도 W/S로 속도를 바꾼다(높이 조준이 없어서). E/Q도 그대로 쓴다.
         int accelerate = cockpit && p1.Y == 0f ? Math.Sign(p1.Aux) : Math.Sign(p1.Y);
         bool braking = !_trial && _phase == Phase.Braking;
         if (braking) accelerate = 0;
         float bonus = braking ? 0f : _boost;
         // 자동 제동: 남은 거리에 비례해 목표 속도를 낮춰 정차선에서 멈춘다
-        float target = braking ? RuleMath.Clamp((_length - _distance) * 0.58f, 1.25f, _cruise)
+        float target = braking ? RuleMath.Clamp((_length - _distance) * 1.1f, 2f, _cruise)
             : accelerate < 0 ? Minimum : (accelerate > 0 ? _max : _cruise) + bonus;
         bool rolling = !_trial && _phase == Phase.Rails && _phaseTime <= 1.08f;
         float motor = rolling ? _cruise * Ease(_phaseTime / 1.08f) : target;
@@ -1020,11 +1064,44 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         _phaseTime = 0f;
         switch (phase)
         {
-            case Phase.Rails: _sounds.Add(SoundId.CartDepart); break;
-            case Phase.Ambush: _sounds.Add(SoundId.CartAmbush); break;
-            case Phase.Climax: _sounds.Add(SoundId.CartClimax); break;
-            case Phase.Braking: _sounds.Add(SoundId.CartBrake); break;
+            case Phase.Rails:
+                _sounds.Add(SoundId.CartDepart);
+                if (!_trial) _cues.Add(RuleCue.Tint(0f, 0f, 0f, 0f));
+                break;
+            case Phase.Ambush:
+                _sounds.Add(SoundId.CartAmbush);
+                _cues.Add(RuleCue.Banner("습격!", BannerTone.Bad, 1.1f));
+                _cues.Add(RuleCue.Tint(0.42f, 0.08f, 0.1f, 0.4f));
+                break;
+            case Phase.Climax:
+                _sounds.Add(SoundId.CartClimax);
+                _cues.Add(RuleCue.Banner("결전! 해골 수문장", BannerTone.Witch, 1.3f));
+                _cues.Add(RuleCue.Tint(0.34f, 0.1f, 0.48f, 0.5f));
+                _cues.Add(RuleCue.Shake(0.1f, 0.3f));
+                break;
+            case Phase.Braking:
+                _sounds.Add(SoundId.CartBrake);
+                _cues.Add(RuleCue.Tint(0.3f, 0.2f, 0.08f, 0.3f));
+                break;
         }
+    }
+
+    // 틈이 경고 거리에 들어오면 한 번 "점프!"
+    private void CallPits()
+    {
+        for (int i = 0; i < _hazards.Count; i++)
+        {
+            Hazard hazard = _hazards[i];
+            if (hazard.Type != HazardType.Pit || !hazard.Warning || Resolved(hazard) || !_pitCalled.Add(hazard.Id)) continue;
+
+            _cues.Add(RuleCue.Banner("점프! 1P SPACE", BannerTone.Bad, 0.9f));
+        }
+    }
+
+    public void DrainCues(List<RuleCue> cues)
+    {
+        cues.AddRange(_cues);
+        _cues.Clear();
     }
 
     // ---- 좌표 ----
@@ -1081,6 +1158,54 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     }
 
+    // 빠를 때(순항 속도보다 빠르면) 선로 양옆으로 흐르는 속도선
+    private void SpeedVisuals(List<RuleVisual> visuals)
+    {
+        float over = _speed - _cruise - 0.6f;
+        if (over <= 0f || Cockpit) return;
+
+        int count = Math.Min(8, 3 + (int)(over * 2f));
+        float travelled = _distance * AheadScale * 1.7f;
+        for (int k = 0; k < count; k++)
+        {
+            float z = 4.4f - ((travelled + k * 1.37f) % 8.6f);
+            float side = k % 2 == 0 ? -1f : 1f;
+            float x = side * (2.35f + (k * 0.37f) % 0.6f);
+            Add(visuals, "fx_streak", x, 0.35f + (k % 3) * 0.3f, z, 1f + over * 0.15f);
+        }
+    }
+
+    // 광차 주변 효과: 착지 흙먼지, 제동 불꽃, 도착선
+    private void CartEffects(List<RuleVisual> visuals, float x)
+    {
+        if (_dust >= 0f)
+        {
+            float t = _dust;
+            for (int k = 0; k < 8; k++)
+            {
+                double angle = k * Math.PI / 4;
+                float r = 0.6f + t * 2.2f;
+                Add(visuals, "fx_dust", x + (float)Math.Cos(angle) * r, 0.05f + t * 0.4f, CartZ + (float)Math.Sin(angle) * r * 0.8f, 1.6f - t * 2.4f);
+            }
+        }
+
+        if (_phase == Phase.Braking && !_trial)
+        {
+            // 바퀴 뒤로 튀는 불꽃(속도에 비례)
+            int sparks = Math.Min(8, (int)(_speed * 1.2f));
+            for (int k = 0; k < sparks; k++)
+            {
+                float phase = (_clock * 3.1f + k * 0.37f) % 1f;
+                float side = k % 2 == 0 ? -1f : 1f;
+                Add(visuals, "forge_spark", x + side * (WheelX * ModelScale + 0.05f + phase * 0.3f), 0.1f + phase * 0.5f - phase * phase * 0.6f,
+                    CartZ - WheelZ * ModelScale - phase * 0.9f, 1.2f - phase);
+            }
+
+            float ahead = _length - _distance;
+            if (ahead < WarningRange) Add(visuals, "fx_finish", 0f, 0.03f, AheadZ(ahead), 1f);
+        }
+    }
+
     // 선로 양옆 장식. 선로와 같은 속도로 흐르고, 판정과는 상관없다.
     // 칸마다 양쪽에 갱목(팔이 선로 쪽), 칸 사이에는 왼쪽 나무상자와 오른쪽 자수정
     private void Decor(List<RuleVisual> visuals)
@@ -1118,8 +1243,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     // 적 대기 동작(idle). 모델은 그대로 두고 위치·회전·크기를 시간에 따라 흔든다. seed로 적마다 박자를 어긋나게 한다.
     // 고블린: 통통 뛰며 좌우로 고개(몸)를 돌린다. 유령: 위아래로 떠다니며 천천히 흔들리고 숨 쉬듯 커졌다 작아진다.
     // 해골: 덜그럭거리며 앞뒤로 까딱인다. 방패는 해골과 같이 움직인다.
-    private void AddIdle(List<RuleVisual> visuals, string model, float x, float y, float z, IdleKind kind, float seed, bool shield = false, float shieldY = 0.7f)
+    private void AddIdle(List<RuleVisual> visuals, string model, float x, float y, float z, IdleKind kind, float seed, bool shield = false, float shieldY = 0.7f, float grow = 1f)
     {
+        grow = Math.Max(0.05f, grow);
         float t = _clock + seed * 0.73f;
         float lift;
         float yaw;
@@ -1147,8 +1273,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
                 break;
         }
 
-        Add(visuals, model, x, y + lift, z, ModelScale * scale, 180f + yaw, pitch);
-        if (shield) Add(visuals, "runaway_monster_shield", x, shieldY + lift, z - 0.25f, ModelScale, 180f + yaw, pitch);
+        float size = kind == IdleKind.Skeleton ? GateScale : 1f;
+        Add(visuals, model, x, y + lift, z, ModelScale * scale * grow * size, 180f + yaw, pitch);
+        if (shield) Add(visuals, "runaway_monster_shield", x, (shieldY * size + lift) * grow, z - 0.25f * size, ModelScale * grow * size, 180f + yaw, pitch);
     }
 
     // 1인칭 화면 좌우(x)와 앞 거리를 규칙 좌표로. 높이는 고정값(판정에 높이가 없다)
@@ -1215,11 +1342,15 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         }
 
         Decor(visuals);
+        SpeedVisuals(visuals);
 
         // 광차와 바퀴. 탄 두 사람은 유닛(GetActor)이 같은 높이로 따라온다.
         float x = LaneX(_lane) + Shake;
         float lift = Lift;
+        // 그림자: 높이 뜰수록 작아진다(도약이 높이로 보이게)
+        Add(visuals, "fx_shadow", x, 0.04f, CartZ, ModelScale * Math.Max(0.45f, 1f - lift * 0.35f));
         Add(visuals, "runaway_cart_body", x, lift, CartZ);
+        CartEffects(visuals, x);
         float spin = _distance * AheadScale / (WheelY * ModelScale) * 57.2958f;
         for (int side = -1; side <= 1; side += 2)
         {
@@ -1242,23 +1373,33 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             if (Resolved(hazard) || hazard.Ahead > WarningRange + 2f || hazard.Ahead < -0.65f) continue;
 
             float z = AheadZ(hazard.Ahead);
+            // 멀리서 나타날 때 작게 시작해 커진다.
+            float grow = Ease(RuleMath.Clamp01((WarningRange + 2f - hazard.Ahead) / 3f));
             switch (hazard.Type)
             {
                 case HazardType.Rock:
-                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, BoulderModels[(hazard.Id + j) % BoulderModels.Length], LaneX(hazard.Lanes[j]), 0f, z, ModelScale, (hazard.Id * 67 + j * 113) % 360);
+                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, BoulderModels[(hazard.Id + j) % BoulderModels.Length], LaneX(hazard.Lanes[j]), 0f, z, ModelScale * Math.Max(0.05f, grow), (hazard.Id * 67 + j * 113) % 360);
                     break;
                 case HazardType.Pit:
-                    // 끊긴 선로 아래 검은 낭떠러지(선로 한 칸 폭, 틈 길이)
-                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_chasm", LaneX(hazard.Lanes[j]), 0f, z, 1f);
+                    // 끊긴 선로 아래 검은 낭떠러지(선로 한 칸 폭, 틈 길이). 경고 중에는 앞 선로에 깜빡이는 빨간 화살
+                    for (int j = 0; j < hazard.Lanes.Length; j++)
+                    {
+                        float lx = LaneX(hazard.Lanes[j]);
+                        Add(visuals, "runaway_chasm", lx, 0f, z, 1f);
+                        if (!hazard.Warning) continue;
+
+                        float blink = 0.85f + 0.25f * (float)Math.Abs(Math.Sin(_clock * 8f));
+                        for (int k = 1; k <= 3; k++) Add(visuals, "runaway_warn", lx, 0.27f, AheadZ(hazard.Ahead - GapRadius - k * 1.6f), blink);
+                    }
                     break;
                 case HazardType.Monster:
-                    AddIdle(visuals, "runaway_monster", LaneX(hazard.Lane), 0f, z, IdleKind.Goblin, hazard.Id);
+                    AddIdle(visuals, "runaway_monster", LaneX(hazard.Lane), 0f, z, IdleKind.Goblin, hazard.Id, false, 0.7f, grow);
                     break;
                 case HazardType.Ward:
-                    AddIdle(visuals, "runaway_ward", LaneX(hazard.Lane), 0f, z, IdleKind.Ghost, hazard.Id);
+                    AddIdle(visuals, "runaway_ward", LaneX(hazard.Lane), 0f, z, IdleKind.Ghost, hazard.Id, false, 0.7f, grow);
                     break;
                 default:
-                    AddIdle(visuals, "runaway_skeleton", LaneX(hazard.Lane), 0f, z, IdleKind.Skeleton, hazard.Id, hazard.Shielded);
+                    AddIdle(visuals, "runaway_skeleton", LaneX(hazard.Lane), 0f, z, IdleKind.Skeleton, hazard.Id, hazard.Shielded, 0.7f, grow);
                     break;
             }
         }
@@ -1272,7 +1413,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             float cz = CartZ + 1.0f;
             if (crash.Model != null)
             {
-                Add(visuals, crash.Model, cx + crash.Side * t * 2.2f, (float)Math.Sin(Math.PI * t) * 1.6f, cz + t * 1.4f, ModelScale * (1f - 0.4f * t), 180f + crash.Side * t * 200f, -t * 420f);
+                Add(visuals, crash.Model, cx + crash.Side * t * 2.2f, (float)Math.Sin(Math.PI * t) * 1.6f, cz + t * 1.4f, ModelSize(crash.Model) * (1f - 0.4f * t), 180f + crash.Side * t * 200f, -t * 420f);
             }
 
             if (crash.Age < BurstTime) Add(visuals, "weak_point", cx, 0.6f, cz - 0.2f, 0.4f + crash.Age / BurstTime * 1.2f, 180f);
@@ -1305,6 +1446,18 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             Burst burst = _bursts[i];
             float grow = 0.3f + burst.Age / BurstTime * 0.9f;
             Add(visuals, "weak_point", LaneX(burst.Lane), 0.7f, AheadZ(burst.At - _distance), grow, 180f);
+        }
+
+        // 처치된 적: 옆으로 튕겨 오르며 돌고 작아진다.
+        for (int i = 0; i < _defeats.Count; i++)
+        {
+            Defeat defeat = _defeats[i];
+            if (defeat.Model == null) continue;
+
+            float t = defeat.Age;
+            float k = t / DefeatTime;
+            Add(visuals, defeat.Model, LaneX(defeat.Lane) + defeat.Side * t * 2.2f, t * 3.2f - t * t * 4f, AheadZ(defeat.At - _distance) + t * 0.6f,
+                ModelSize(defeat.Model) * (1f - k * 0.7f), 180f + defeat.Side * t * 720f, -t * 260f);
         }
     }
 
@@ -1401,6 +1554,12 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     // 흔들림: 좌우로 빠르게 떨다가 잦아든다.
     private float Shake => _shake > 0f ? (float)Math.Sin(_shake * 70f) * 0.12f * (_shake / ShakeTime) : 0f;
+
+    // 모델별 기본 크기(해골 수문장만 크다)
+    private static float ModelSize(string model)
+    {
+        return model == "runaway_skeleton" ? ModelScale * GateScale : ModelScale;
+    }
 
     private static string HazardModel(Hazard hazard)
     {

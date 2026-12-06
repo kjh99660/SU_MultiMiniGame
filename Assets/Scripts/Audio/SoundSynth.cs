@@ -55,6 +55,9 @@ public static class SoundId
     public const string PrisonClick = "prisonClick";
     public const string PrisonPin = "prisonPin";
     public const string PrisonJam = "prisonJam";
+    // 금고 바늘이 홈에 맞음, 유령이 자리를 바꿈
+    public const string PrisonReady = "prisonReady";
+    public const string PrisonShuffle = "prisonShuffle";
 
     // 도(0), 미(1), 솔(2)
     public static string Note(int tone)
@@ -100,7 +103,7 @@ public static class SoundSynth
         SoundId.CartHit, SoundId.CartAmbush, SoundId.CartClimax, SoundId.CartBrake, SoundId.CartShut, SoundId.CartUpgrade,
         SoundId.WitchTaunt, SoundId.WitchCast, SoundId.ForgeHammer, SoundId.ForgeReady, SoundId.ForgeOverheat, SoundId.ForgeCool,
         SoundId.ForgeQuench, SoundId.PrisonHit, SoundId.PrisonMiss, SoundId.PrisonKey, SoundId.PrisonClick, SoundId.PrisonPin,
-        SoundId.PrisonJam, "note0", "note1", "note2"
+        SoundId.PrisonJam, SoundId.PrisonReady, SoundId.PrisonShuffle, "note0", "note1", "note2"
     };
 
     private static Voice Tone(double freq, double delay, double duration, Wave wave = Wave.Triangle, double level = 0.12, double end = -1, double pan = 0)
@@ -199,6 +202,8 @@ public static class SoundSynth
                 break;
             case SoundId.PrisonClick: v.Add(Tone(1900, 0, .025, Q, .03, 1600)); break;
             case SoundId.PrisonPin: v.Add(Tone(180, 0, .08, W, .1, 90)); v.Add(Tone(880, .04, .14, T, .08, 990)); break;
+            case SoundId.PrisonReady: v.Add(Tone(880, 0, .07, Q, .05)); v.Add(Tone(1320, .05, .16, S, .09)); break;
+            case SoundId.PrisonShuffle: v.Add(Scrape(1800, 5200, .22, .14)); v.Add(Tone(330, 0, .2, S, .05, 520)); break;
             case SoundId.PrisonJam: v.Add(Tone(110, 0, .25, W, .1, 80)); v.Add(Scrape(900, 300, .2, .14)); break;
             // confirm 등 표에 없는 이름은 프로토타입 default
             default: v.Add(Tone(480, 0, .08, T, .15, 700)); break;

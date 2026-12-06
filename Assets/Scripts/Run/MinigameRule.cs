@@ -124,6 +124,84 @@ public interface IRuleBrief
     string Wand { get; }
 }
 
+// 규칙이 Flow에 요청하는 연출 신호. Flow가 매 프레임 입력을 받는 칸의 신호를 꺼내 처리한다.
+// Banner: 큰 글자. Shake: 카메라 흔들림. Flash: 화면 번쩍임. Hitstop: 잠깐 멈춤. Hurt: 그 사람이 실수(아픈 표정, 움찔).
+// Act: 그 사람이 행동(통통 튐). Duck: 음악을 잠깐 낮춤. Tint: 배경색 물들이기
+public enum RuleCueKind
+{
+    Banner,
+    Shake,
+    Flash,
+    Hitstop,
+    Hurt,
+    Act,
+    Duck,
+    // 배경색 물들이기(구간 분위기). Amount가 세기(0이면 원래 색)
+    Tint
+}
+
+public struct RuleCue
+{
+    public RuleCueKind Kind;
+    public string Text;
+    public BannerTone Tone;
+    // 세기(흔들림 크기, 번쩍임 투명도)
+    public float Amount;
+    // 지속 시간(초)
+    public float Time;
+    // 0 = 1P, 1 = 2P
+    public int Player;
+    public float R;
+    public float G;
+    public float B;
+
+    public static RuleCue Banner(string text, BannerTone tone, float time = 1.1f)
+    {
+        return new RuleCue { Kind = RuleCueKind.Banner, Text = text, Tone = tone, Time = time };
+    }
+
+    public static RuleCue Shake(float amount, float time = 0.25f)
+    {
+        return new RuleCue { Kind = RuleCueKind.Shake, Amount = amount, Time = time };
+    }
+
+    public static RuleCue Flash(float r, float g, float b, float alpha = 0.35f, float time = 0.25f)
+    {
+        return new RuleCue { Kind = RuleCueKind.Flash, R = r, G = g, B = b, Amount = alpha, Time = time };
+    }
+
+    public static RuleCue Hitstop(float time = 0.06f)
+    {
+        return new RuleCue { Kind = RuleCueKind.Hitstop, Time = time };
+    }
+
+    public static RuleCue Hurt(int player)
+    {
+        return new RuleCue { Kind = RuleCueKind.Hurt, Player = player };
+    }
+
+    public static RuleCue Act(int player)
+    {
+        return new RuleCue { Kind = RuleCueKind.Act, Player = player };
+    }
+
+    public static RuleCue Tint(float r, float g, float b, float strength)
+    {
+        return new RuleCue { Kind = RuleCueKind.Tint, R = r, G = g, B = b, Amount = strength };
+    }
+
+    public static RuleCue Duck(float time)
+    {
+        return new RuleCue { Kind = RuleCueKind.Duck, Time = time };
+    }
+}
+
+public interface IRuleCues
+{
+    // 쌓인 신호를 cues에 옮기고 비운다.
+    void DrainCues(List<RuleCue> cues);
+}
+
 // 규칙들이 같이 쓰는 계산
 public static class RuleMath
 {

@@ -1,3 +1,4 @@
+using System;
 // 카메라 환경 종류. 미니게임 프리팹(MinigameStage.View)이 자기 환경을 정한다.
 public enum CameraViewType
 {
@@ -27,6 +28,14 @@ public sealed class GameCameraSystem
     private readonly CameraViewType[] _views = new CameraViewType[GameCameraHelper.MaxSlots];
     private readonly WorldPosition[] _origins = new WorldPosition[GameCameraHelper.MaxSlots];
     private int _highlight = -1;
+    private float _shake;
+    private float _shakeTime;
+    private float _shakeLeft;
+    private float _clock;
+    private float _tintR;
+    private float _tintG;
+    private float _tintB;
+    private float _tintStrength;
 
     public void Initialize()
     {
@@ -118,6 +127,50 @@ public sealed class GameCameraSystem
 
             Rig.SetBackground(i, background);
         }
+    }
+
+    // 카메라 흔들림. 더 센 흔들림이 오면 바꾼다.
+    public void Shake(float amount, float time)
+    {
+        if (!IsInitialized || time <= 0f) return;
+        if (_shakeLeft > 0f && amount < _shake * (_shakeLeft / _shakeTime)) return;
+
+        _shake = amount;
+        _shakeTime = time;
+        _shakeLeft = time;
+    }
+
+    // 배경색을 tint 쪽으로 strength(0~1)만큼 물들인다. 방 안 구간 분위기(습격, 결전 등)
+    public void SetTint(float r, float g, float b, float strength)
+    {
+        if (!IsInitialized) return;
+        if (_tintR == r && _tintG == g && _tintB == b && _tintStrength == strength) return;
+
+        _tintR = r;
+        _tintG = g;
+        _tintB = b;
+        _tintStrength = strength;
+        Rig.SetTint(r, g, b, strength);
+        ApplyBackgrounds();
+    }
+
+    // Main이 매 프레임 Flow 다음에 호출한다. 흔들림을 줄여 가며 카메라를 옮긴다.
+    public void Tick(float deltaTime)
+    {
+        if (!IsInitialized) return;
+
+        _clock += deltaTime;
+        float x = 0f;
+        float y = 0f;
+        if (_shakeLeft > 0f)
+        {
+            _shakeLeft = Math.Max(0f, _shakeLeft - deltaTime);
+            float power = _shake * (_shakeLeft / _shakeTime);
+            x = (float)Math.Sin(_clock * 61f) * power;
+            y = (float)Math.Cos(_clock * 47f) * power * 0.7f;
+        }
+
+        Rig.SetShake(x, y);
     }
 
     public void Shutdown()

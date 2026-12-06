@@ -258,6 +258,9 @@ public sealed class FlowEventHandler
         Main.Instance.Audio.Play(e.Won ? SoundId.Win : SoundId.Lose);
         Feed.HideIntro();
         Feed.ShowBanner(e.Won ? "결계 돌파!" : "시간 초과… 결계 돌파 실패", e.Won ? BannerTone.Good : BannerTone.Bad, 2.6f);
+        if (e.Won) Feed.Flash(1f, 0.86f, 0.45f, 0.55f, 0.7f);
+        else Feed.Flash(0.9f, 0.15f, 0.2f, 0.55f, 0.8f);
+        Main.Instance.Camera.Shake(e.Won ? 0.18f : 0.35f, 0.6f);
         if (!e.Won) Main.Instance.Units.SetMood(-1, FaceMood.Cry, 0f);
         BeginSequence(e.Won ? SequenceKind.Victory : SequenceKind.Defeat);
     }
@@ -280,6 +283,12 @@ public sealed class FlowEventHandler
             Main.Instance.Audio.Play(won ? SoundId.Win : SoundId.Lose);
             Feed.HideIntro();
             Feed.ShowBanner(won ? "성공!" : "실패…", won ? BannerTone.Good : BannerTone.Bad, 1.6f);
+            // 성공은 금빛, 실패는 붉은 번쩍임과 흔들림
+            if (won) Feed.Flash(1f, 0.86f, 0.45f, 0.45f, 0.45f);
+            else Feed.Flash(0.9f, 0.15f, 0.2f, 0.5f, 0.55f);
+            Main.Instance.Camera.Shake(won ? 0.12f : 0.3f, won ? 0.3f : 0.5f);
+            Main.Instance.Units.Pulse(-1, !won);
+            if (!won) Main.Instance.Units.SetMood(-1, FaceMood.Hurt, 1.2f);
         }
 
         if (result == MinigameResult.Success)
@@ -338,7 +347,7 @@ public sealed class FlowEventHandler
         if (rule == null) return;
 
         IRuleBrief brief = rule as IRuleBrief;
-        Feed.ShowIntro(heading, rule.Name, brief?.Verb, brief?.Sword, brief?.Wand, seconds);
+        Feed.ShowIntro(heading, rule.Name, brief?.Verb, brief?.Sword, brief?.Wand, seconds, RunFlow.IconOf(rule));
     }
 
     private RuleContext CreateContext(int needed, bool boss, string[] formIds)
@@ -365,6 +374,7 @@ public sealed class FlowEventHandler
 
     private void ClearStage()
     {
+        Main.Instance.Camera.SetTint(0f, 0f, 0f, 0f);
         Main.Instance.Units.DespawnAll();
         _flow.Stages.DespawnAll();
         Run.Clear();

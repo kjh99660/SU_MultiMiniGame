@@ -1,0 +1,6 @@
+newmtl rack_wood
+Kd 0.500 0.340 0.260
+
+newmtl rack_iron
+Kd 0.216 0.173 0.255
+

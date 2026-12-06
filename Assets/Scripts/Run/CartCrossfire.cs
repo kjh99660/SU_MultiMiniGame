@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-// 미친 폭주 광차 절정 구간의 1인칭 조준. 프로토타입 HTML의 HellCartCrossfire를 옮겼다.
+// 미친 폭주 광차 결전 구간의 1인칭 조준. 프로토타입 HTML의 HellCartCrossfire를 옮겼다.
 // 좌표는 프로토타입의 화면 비율 좌표다. x는 0(왼쪽) ~ 1(오른쪽), y는 0(위) ~ 1(아래).
 // 판정에는 높이(y)를 쓰지 않는다(2026-12-05 결정). 좌우(x)와 앞 거리로만 판정한다.
 // 1P 베기: 화면 폭 전체(BandLeft ~ BandRight)에서 사거리 안의 가장 가까운 표적을 SPACE로 벤다. 고블린과 방패가 벗겨진 해골을 맡는다.

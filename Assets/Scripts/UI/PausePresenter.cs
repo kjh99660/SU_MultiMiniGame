@@ -6,7 +6,7 @@ public sealed class PausePresenter : IPresenter
         "캠페인   미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계\n" +
         "방 성공   두 사람 모두 강화 +1 (최대 3). 강화하면 판정 범위, 속도, 사거리가 조금씩 늘어요.\n" +
         "방 실패   시간이 다 되거나 실패하면 마녀가 정해진 한 명을 그 방의 프랍으로 바꿔요. 바뀐 사람은 강화 0이 되고, 프랍마다 판정이 달라져요.\n" +
-        "마녀의 회전 결계   90초 안에 세 구역에서 2번씩 성공하면 승리. 정면 구역만 움직이고, 오래 머물거나 성공하면 마녀가 결계를 돌려요. 저주는 최대 3번(강화는 유지).\n" +
+        "마녀의 회전 결계   90초 안에 세 구역에서 2번씩 성공하면 승리. 정면 구역만 움직이고, 한 구역에 20초가 지나면 마녀가 결계를 돌려요(구역을 다 깨면 바로). 저주는 최대 3번이고 강화는 유지돼요.\n" +
         "결계 실패   패배 장면 뒤 첫 방부터 다시 시작해요.";
 
     private const string ArcadeRules =
@@ -73,14 +73,51 @@ public sealed class PausePresenter : IPresenter
         if (rule == null) return model;
 
         model.Room = (run.IsBoss ? "마녀의 회전 결계 · 정면 구역 · " : (run.StageIndex + 1) + "번째 방 · ") + rule.Name;
+        model.Icon = RunFlow.IconOf(rule);
         if (rule is IRuleBrief brief)
         {
-            model.Verb = brief.Verb;
+            model.Verb = Steps(brief.Verb);
             model.Sword = brief.Sword;
             model.Wand = brief.Wand;
         }
 
         model.Hint = rule.Hint;
         return model;
+    }
+
+    // 규칙 설명을 문장마다 번호를 붙인 단계로 나눈다(ESC 규칙 화면).
+    public static string Steps(string verb)
+    {
+        if (string.IsNullOrEmpty(verb)) return verb;
+
+        System.Collections.Generic.List<string> steps = new System.Collections.Generic.List<string>();
+        System.Text.StringBuilder current = new System.Text.StringBuilder();
+        for (int i = 0; i < verb.Length; i++)
+        {
+            char c = verb[i];
+            // 줄바꿈은 문장 끝으로 본다(소개 문구는 한 문장마다 줄을 바꿔 둔다).
+            if (c == '\n')
+            {
+                string done = current.ToString().Trim();
+                if (done.Length > 0) steps.Add(done);
+                current.Clear();
+                continue;
+            }
+
+            current.Append(c);
+            bool end = (c == '.' || c == '!' || c == '?') && (i + 1 >= verb.Length || verb[i + 1] == ' ');
+            if (!end) continue;
+
+            string line = current.ToString().Trim();
+            if (line.Length > 0) steps.Add(line);
+            current.Clear();
+        }
+
+        string rest = current.ToString().Trim();
+        if (rest.Length > 0) steps.Add(rest);
+        if (steps.Count <= 1) return verb;
+
+        for (int i = 0; i < steps.Count; i++) steps[i] = (i + 1) + ". " + steps[i];
+        return string.Join("\n", steps);
     }
 }

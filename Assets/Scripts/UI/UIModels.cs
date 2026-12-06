@@ -14,6 +14,9 @@ public struct HudModel
     public string Status;
     // 아래: 지금 할 행동(규칙의 Hint)
     public string Hint;
+    // 힌트 양옆 키 표시. 힌트에 SPACE(1P)·ENTER(2P)가 있으면 켠다.
+    public bool SpaceKey;
+    public bool EnterKey;
     // 아래 양쪽: 플레이어 형태와 강화
     public string Player1;
     public string Player2;
@@ -30,6 +33,14 @@ public struct DialogueModel
     public string IntroWand;
     // 0 ~ 1. 사라질 때 투명해진다.
     public float IntroAlpha;
+    // 소개 카드 그림 이름(Resources/UIIcons). 없으면 null
+    public string IntroIcon;
+
+    // 화면 전체 번쩍임. Alpha가 0이면 없음
+    public float FlashR;
+    public float FlashG;
+    public float FlashB;
+    public float FlashAlpha;
 
     public bool Banner;
     public string BannerText;
@@ -52,6 +63,8 @@ public struct PauseModel
     public bool Visible;
     public string Room;
     public string Verb;
+    // 소개 카드와 같은 그림 이름(Resources/UIIcons). 없으면 null
+    public string Icon;
     public string Sword;
     public string Wand;
     public string Hint;

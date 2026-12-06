@@ -1,0 +1,9 @@
+newmtl blade_done
+Kd 0.860 0.860 0.920
+
+newmtl hilt
+Kd 0.850 0.650 0.250
+
+newmtl tang
+Kd 0.300 0.260 0.320
+

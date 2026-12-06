@@ -45,6 +45,11 @@ public sealed class GameFlowSystem
     private readonly List<RuleArrow> _arrows = new List<RuleArrow>();
     private readonly List<RuleHitbox> _hitboxes = new List<RuleHitbox>();
     private readonly List<string> _sounds = new List<string>();
+    private readonly List<RuleCue> _cues = new List<RuleCue>();
+    // 잠깐 멈춤(타격감). 남은 동안 방 규칙을 진행하지 않는다.
+    private float _hitstop;
+    // 연출용 시계(마녀 모델이 떠다니는 박자). ESC 일시정지 중에는 멈춘다.
+    private float _clock;
     private IMinigameRule _soundRule;
     private int _soundComplete;
     private string _lastHint;
@@ -139,6 +144,7 @@ public sealed class GameFlowSystem
         // ESC 일시정지: 진행, 컷씬, 연출이 모두 멈춘다. 쌓인 이벤트는 다시 열린 뒤 처리한다.
         if (Main.Instance.UI.IsMenuOpen) return;
 
+        _clock += deltaTime;
         Transition.Tick(deltaTime, this);
         if (Phase == GamePhase.Sequence) Sequence.Tick(deltaTime, this);
 
@@ -148,7 +154,8 @@ public sealed class GameFlowSystem
             PlayerInput p1 = input.GetPlayer(0);
             PlayerInput p2 = input.GetPlayer(1);
 
-            if (Mode == GameMode.Arcade) Arcade.Tick(deltaTime, p1, p2, this);
+            if (_hitstop > 0f) _hitstop -= deltaTime;
+            else if (Mode == GameMode.Arcade) Arcade.Tick(deltaTime, p1, p2, this);
             else if (Run.IsBoss) Witch.Tick(deltaTime, Run, p1, p2, Main.Instance.Data.GetFormIds(), this);
             else if (Run.Briefing) TickBrief(deltaTime, p1, p2);
             else Run.TickRoom(deltaTime, this, p1, p2);
@@ -157,6 +164,55 @@ public sealed class GameFlowSystem
         ProcessEvents();
         PlaceActors();
         PlaySounds();
+        PlayCues();
+    }
+
+    // 입력을 받는 칸 규칙의 연출 신호(큰 글자, 흔들림, 번쩍임, 멈춤, 플레이어 반응, 음악 낮춤). 다른 칸 신호는 버린다.
+    private void PlayCues()
+    {
+        int active = Phase == GamePhase.Playing ? (Mode == GameMode.Campaign && Run.IsBoss ? Witch.Sector : Run.ActiveSlot) : -1;
+        for (int slot = 0; slot < Run.SlotCount; slot++)
+        {
+            if (!(Run.GetRule(slot) is IRuleCues source)) continue;
+
+            _cues.Clear();
+            source.DrainCues(_cues);
+            if (slot != active) continue;
+
+            for (int i = 0; i < _cues.Count; i++) PlayCue(_cues[i]);
+        }
+    }
+
+    public void PlayCue(RuleCue cue)
+    {
+        switch (cue.Kind)
+        {
+            case RuleCueKind.Banner:
+                Main.Instance.UI.Feed.ShowBanner(cue.Text, cue.Tone, cue.Time);
+                break;
+            case RuleCueKind.Shake:
+                Main.Instance.Camera.Shake(cue.Amount, cue.Time);
+                break;
+            case RuleCueKind.Flash:
+                Main.Instance.UI.Feed.Flash(cue.R, cue.G, cue.B, cue.Amount, cue.Time);
+                break;
+            case RuleCueKind.Hitstop:
+                _hitstop = Math.Max(_hitstop, cue.Time);
+                break;
+            case RuleCueKind.Hurt:
+                Main.Instance.Units.SetMood(cue.Player, FaceMood.Hurt, 0.7f);
+                Main.Instance.Units.Pulse(cue.Player, true);
+                break;
+            case RuleCueKind.Act:
+                Main.Instance.Units.Pulse(cue.Player, false);
+                break;
+            case RuleCueKind.Duck:
+                Main.Instance.Audio.Duck(cue.Time);
+                break;
+            case RuleCueKind.Tint:
+                Main.Instance.Camera.SetTint(cue.R, cue.G, cue.B, cue.Amount);
+                break;
+        }
     }
 
     // 입력을 받는 칸 규칙의 효과음과 광차 바퀴 소리를 낸다. 다른 칸에 쌓인 소리는 버린다.
@@ -237,6 +293,7 @@ public sealed class GameFlowSystem
             if (rule is IRuleVisuals visuals)
             {
                 visuals.GetVisuals(_visuals);
+                if (Mode == GameMode.Campaign && Run.IsBoss) BossVisuals(slot, rule);
                 if (slot == Run.ActiveSlot && Phase == GamePhase.Playing && !Run.Briefing)
                 {
                     visuals.GetArrows(_arrows);
@@ -258,6 +315,21 @@ public sealed class GameFlowSystem
         }
 
         _lastHint = hint;
+    }
+
+    // 마녀의 회전 결계: 구역마다 뒤쪽에 떠 있는 마녀(말하거나 저주를 걸 때 크게 흔들림), 다 깬 구역은 바닥 봉인 문양
+    private void BossVisuals(int slot, IMinigameRule rule)
+    {
+        float bob = (float)Math.Sin(_clock * 1.8f + slot) * 0.15f;
+        bool casting = Witch.Casting && slot == Witch.Sector;
+        float pulse = casting ? 1f + 0.08f * (float)Math.Sin(_clock * 14f) : 1f;
+        float sway = casting ? (float)Math.Sin(_clock * 9f) * 18f : (float)Math.Sin(_clock * 0.9f + slot) * 8f;
+        _visuals.Add(new RuleVisual { Model = "boss_witch", Position = new WorldPosition(0f, 0.6f + bob, 4.1f), Scale = 2.3f * pulse, Yaw = 180f + sway, Pitch = casting ? -8f : 0f });
+
+        _visuals.Add(new RuleVisual { Model = "@light_witch", Position = new WorldPosition(0f, 2f, 3.4f), Scale = casting ? 3.5f : 1.8f });
+
+        if (rule.Complete >= rule.Needed)
+            _visuals.Add(new RuleVisual { Model = "boss_seal", Position = new WorldPosition(0f, 0f, 0f), Scale = 1f, Yaw = _clock * 20f % 360f });
     }
 
     private void ProcessEvents()

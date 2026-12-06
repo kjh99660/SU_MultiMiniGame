@@ -48,7 +48,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 컴포넌트 | `PlayerUnit`, `MinigameStage`, `PropSpot` | 프리팹에 붙는 MonoBehaviour. `Update` 없이 데이터와 Helper가 호출하는 메서드만 가짐 |
 | 미니게임 규칙 | `IMinigameRule` 구현(캠페인 `CartRule`, `ForgeRule`, `PrisonRule` / 아케이드 `ArcadeRule` 파생 5종, `ArcadeBossRule`) | 순수 C#. 판정과 액터(플레이어) 위치를 가짐. 아래 「미니게임 규칙」, 「아케이드」 참고 |
 
-- 초기화 순서는 `Data → Audio → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick(얼굴 빌보드) → Audio.Tick → UI.Tick(HUD, 대사)`이며, 유닛 배치와 규칙의 효과음 재생은 `Flow.Tick` 안에서 호출됩니다.
+- 초기화 순서는 `Data → Audio → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick(얼굴 빌보드, 반응) → Camera.Tick(흔들림) → Audio.Tick → UI.Tick(HUD, 대사)`이며, 유닛 배치와 규칙의 효과음 재생은 `Flow.Tick` 안에서 호출됩니다.
 - 시스템 계층에서 좌표가 필요하면 `Vector3` 대신 `WorldPosition`(`Assets/Scripts/Data`)을 씁니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 구독형 이벤트 버스는 만들지 않습니다. 흐름 이벤트 큐는 아래 「흐름 이벤트 규칙」을 따릅니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
@@ -91,6 +91,11 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 규칙은 판정과 **액터(플레이어) 위치**를 함께 가집니다. 입력(`PlayerInput`: 이동, 행동 키 누름/유지/뗌)을 받아 위치를 움직이고, `Flow.Tick`이 매 프레임 `Units.Place`로 유닛을 그 위치에 놓습니다. 유닛이 스스로 움직이지 않습니다.
 - 좌표는 미니게임 기준점에서의 상대 위치이며 바닥은 XZ 평면입니다. 프로토타입의 보드 좌표를 옮길 때 변환 방법을 규칙 주석에 적습니다.
 - `GetMarkers`로 바닥 자리 표시(플레이어가 설 곳, 지금 행동할 곳)를 내보내면 `GameRunHelper`가 원판으로 그립니다. 1P 주황, 2P 민트, 지금 행동할 곳은 금색입니다.
+- 규칙이 `IRuleCues`를 구현하면 `DrainCues`로 연출 신호(`RuleCue`: 큰 글자, 카메라 흔들림, 화면 번쩍임, 잠깐 멈춤(hitstop), 플레이어 실수(아픈 표정·움찔)·행동(통통 튐), 음악 낮춤, 배경색 물들이기)를 내보내고 `GameFlowSystem.PlayCue`가 처리합니다(입력을 받는 칸만). 방 성공·실패의 번쩍임·흔들림은 `EventHandler.FinishRoom`에서 직접 냅니다. 카메라 흔들림과 물들이기는 `GameCameraSystem.Shake`·`SetTint`, 번쩍임은 `UIFeed.Flash`, 플레이어 반응은 `GameUnitSystem.Pulse`, 음악 낮춤은 `GameAudioSystem.Duck`입니다.
+- `RuleVisual.Model`이 `@light_fire`·`@light_witch`면 `GameRunHelper`가 점광원을 만들고 `Scale`을 밝기로 씁니다(화로, 감옥 횃불, 마녀).
+- 결계에서는 `GameFlowSystem.BossVisuals`가 구역마다 마녀(`boss_witch`, 말·저주 중에는 크게 흔들림)와 다 깬 구역의 봉인 문양(`boss_seal`)을 더합니다. HUD에는 다음 회전까지 남은 시간 막대가 나오고, 회전 예고 3초 전부터 째깍 소리가 납니다.
+- HUD 힌트에 SPACE·ENTER가 들어 있으면 힌트 양옆에 그 키 표시가 깜빡입니다. 방 소개 카드와 ESC 규칙 화면에는 방 그림(`Resources/UIIcons/<cart|forge|prison>`, `RunFlow.IconOf`)이 나오고, ESC 화면의 방 규칙은 문장마다 번호를 붙여 단계로 보여 줍니다. 규칙의 소개 문구(`IRuleBrief.Verb`)는 한 문장마다 줄을 바꿔 씁니다(`\n`). 소개 카드(1400×490)는 넘치면 글자 크기를 18까지 줄입니다.
+- 아트 담당에게 넘길 임시 모델 교체 목록은 `ART_REQUESTS.md`에 있습니다.
 - 규칙이 `IRuleVisuals`를 구현하면 `GetVisuals`로 3D 오브젝트(`RuleVisual`: 모델 이름, 위치, 크기, 회전)를 내보내고, `GameRunHelper`가 `Assets/Resources/Visuals`의 모델을 모델별 풀로 그립니다. 지금은 `CartRule`(선로, 광차와 바퀴, 위험물(틈은 검은 낭떠러지 `runaway_chasm`, 적은 위치·회전·크기를 흔드는 대기 동작 `AddIdle`), 2P 마법탄, 1인칭 표적·적 화살, 부서짐 효과, 충돌 시 광차 흔들림과 튕겨 나가는 위험물, 1P 베기 궤적)와 `ForgeRule`(작업대마다 화로·물통, 열기에 따라 색이 바뀌는 칼날, 칠 끝 표시, 열기·압력 게이지, 제한 시간 점 고리, 망치·불티·김·연기, 자리로 가야 할 사람의 화살표. 모델은 `Visuals/forge_*`로 코드로 만든 저폴리), `PrisonRule`(쇠창살 벽·횃불·바닥 경계석·열쇠 칸, 유령과 열쇠 공개·섞기 잔상·사거리 점, 금고 문·핀·다이얼 바늘과 금빛 홈·핀 타이밍 막대, 종루와 종(미리듣기·목표 금색·친 종 흔들림)·성공 점, 꽝·열쇠·불티 효과, 화살표. 모델은 `Visuals/prison_*`. 판정은 보드 좌표 그대로 두고 깊이만 1.5배로 늘려 그림)가 씁니다. 모델 이름이 `@`로 시작하면 `GameRunHelper`가 코드로 만드는 내장 모델입니다(`@slash`: 칼날 궤적).
 - **전달받은 모델:** 아트 담당이 준 FBX는 그대로 넣지 않고 OBJ+MTL로 변환해 넣습니다(로우폴리 `Retopo_*`만, 하이폴리 원본 제외, Blender 축·단위 변환을 굽고 규칙 좌표 크기에 맞춤). 텍스처는 `<모델>_c.png`(색상)·`<모델>_n.png`(노멀맵, `.meta`에 Normal map 지정)로 같은 폴더에 두고 MTL `map_Kd`·`bump`로 연결합니다. 텍스처가 없는 모델은 프로토타입 색을 MTL `Kd`로 칠합니다. 변환한 것: `Visuals/runaway_rail`(Rail.fbx, 길이 3.36), `runaway_cart_body`·`runaway_wheel`(Minecart.fbx를 몸체와 바퀴로 분리), `runaway_boulder`·`_2`·`_3`(stone_05·02·01), 선로 옆 장식 `mine_timber`·`woodbox`·`amethyst_002`·`_003`, `Forms/anvil`(anvil.fbx의 Retopo_anvil)·`crystal`(amethyst_001)·`cart`(Minecart.fbx)·`sword`·`wand`(hero.fbx의 Retopo_sword·Retopo_Staff).
 - 같은 인터페이스의 `GetHitboxes`는 판정에 쓰는 실제 범위(`RuleHitbox`, 축에 맞춘 상자)를 내보내고 `GameRunHelper`가 모서리 12개로 그립니다. 공격 판정에 높이가 없어서 바닥에 납작한 사각형으로 그립니다. 광차: 일반 주행은 공격하는 순간(1P 베기 범위, 2P 마법 범위), 1인칭은 늘(1P 화면 폭 × 사거리, 2P 조준 너비 × 사거리). 맞혔거나 지금 누르면 맞으면 금색입니다.
@@ -101,9 +106,9 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 | 규칙 | 방 | 결계 구역 (미션 3종 중 하나, 2회) | 원본 |
 | --- | --- | --- | --- |
-| `CartRule` | 탑승 → 선로 → 습격 → 절정(1인칭 조준, `CartCrossfire`) → 제동(자동 감속, 정차선에 닿으면 성공). 체력 4, 86초 | 광차 제동과 도약 / 유령 선로 / 해골 수문장. 전 선로 틈을 도약해야 1회 | `HellRunawayCart.makeSimulation`, `HellCartCrossfire` |
+| `CartRule` | 탑승 → 선로 → 습격 → 결전(1인칭 조준, `CartCrossfire`) → 제동(자동 감속, 정차선에 닿으면 성공). 체력 4, 86초 | 광차 제동과 도약 / 유령 선로 / 해골 수문장. 전 선로 틈을 도약해야 1회 | `HellRunawayCart.makeSimulation`, `HellCartCrossfire` |
 | `ForgeRule` | 펄펄 대장간 3회 | 펄펄 대장간 / 함께 담금질 / 공명 세 박자 | `buildForge` |
-| `PrisonRule` | 열쇠 세 개(야바위, 금고, 종탑 섞은 순서) | 지정 미션부터 2개 | `buildPrison` |
+| `PrisonRule` | 열쇠 세 개(야바위, 금고, 종탑 섞은 순서). 종탑은 한 사람이 종 3개를 연달아 치고 짝이 같은 순서로 따라 치기, 두 판 | 지정 미션부터 2개 | `buildPrison` |
 
 - 광차 1인칭 조준 구간: 1P W/S(또는 E/Q) 속도, SPACE 베기(고블린, 방패 벗긴 해골). 2P ←→ 조준, I/K 선로, ENTER 사격(유령, 화살, 해골 방패). 마지막 해골 수문장을 쓰러뜨리기 전에는 수문장 앞에서 멈춥니다. 1P는 표적이 사거리(SlashRange) 안이면 가장 가까운 것을, 2P는 사거리(WandRange) 안이고 조준점이 급소 너비 안일 때 맞힙니다.
 

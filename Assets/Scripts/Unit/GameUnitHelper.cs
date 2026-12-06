@@ -131,6 +131,21 @@ public sealed class GameUnitHelper
         }
     }
 
+    // playerIndex가 -1이면 두 사람 모두. hurt면 움찔, 아니면 통통 튐
+    public void Pulse(int playerIndex, bool hurt)
+    {
+        for (int slot = 0; slot < _slots.Count; slot++)
+        {
+            PlayerUnit[] units = _slots[slot];
+            if (units == null) continue;
+
+            for (int i = 0; i < units.Length; i++)
+            {
+                if (units[i] != null && (playerIndex < 0 || playerIndex == i)) units[i].Pulse(hurt);
+            }
+        }
+    }
+
     // 매 프레임: 얼굴 빌보드가 카메라를 보게 하고 표정 시간을 줄인다.
     public void Tick(float deltaTime)
     {

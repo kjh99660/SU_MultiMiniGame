@@ -31,6 +31,11 @@ public sealed class PlayerUnit : MonoBehaviour
     private FaceMood _mood;
     private float _moodTime;
 
+    // 행동·실수 반응(통통 튐, 움찔). 외형 모델과 얼굴을 같이 움직인다.
+    private const float PulseTime = 0.3f;
+    private float _pulseLeft;
+    private bool _pulseHurt;
+
     public void Initialize(int playerIndex)
     {
         PlayerIndex = playerIndex;
@@ -80,6 +85,29 @@ public sealed class PlayerUnit : MonoBehaviour
         ShowMood(FaceMood.Normal);
     }
 
+    // hurt면 움찔(좌우 떨림과 기울기), 아니면 통통 튐
+    public void Pulse(bool hurt)
+    {
+        _pulseLeft = PulseTime;
+        _pulseHurt = hurt;
+    }
+
+    // 지금 반응의 월드 이동량과 기울기(도)
+    private Vector3 PulseOffset(out float tilt)
+    {
+        tilt = 0f;
+        if (_pulseLeft <= 0f) return Vector3.zero;
+
+        float k = _pulseLeft / PulseTime;
+        if (_pulseHurt)
+        {
+            tilt = Mathf.Sin(_pulseLeft * 45f) * 10f * k;
+            return Vector3.right * (Mathf.Sin(_pulseLeft * 70f) * 0.09f * k);
+        }
+
+        return Vector3.up * (Mathf.Sin(Mathf.PI * (1f - k)) * 0.28f);
+    }
+
     // duration초 뒤 기본 표정으로 돌아간다. 0이면 계속 유지한다.
     public void SetMood(FaceMood mood, float duration)
     {
@@ -105,6 +133,15 @@ public sealed class PlayerUnit : MonoBehaviour
         {
             _moodTime -= deltaTime;
             if (_moodTime <= 0f) ShowMood(FaceMood.Normal);
+        }
+
+        if (_pulseLeft > 0f) _pulseLeft = Mathf.Max(0f, _pulseLeft - deltaTime);
+        Vector3 pulse = PulseOffset(out float tilt);
+        if (_form != null)
+        {
+            float scaleY = Mathf.Max(0.0001f, transform.localScale.y);
+            _form.transform.localPosition = (Vector3.down * HeightOffset + pulse) / scaleY;
+            _form.transform.localRotation = Quaternion.Euler(0f, 0f, tilt);
         }
 
         if (_face == null || _face.sprite == null || view == null) return;
@@ -137,7 +174,7 @@ public sealed class PlayerUnit : MonoBehaviour
         }
 
         Transform faceTransform = _face.transform;
-        faceTransform.SetPositionAndRotation(anchor + toCamera * forward, cameraTransform.rotation);
+        faceTransform.SetPositionAndRotation(anchor + pulse + toCamera * forward, cameraTransform.rotation);
 
         float width = Mathf.Max(0.0001f, _face.sprite.bounds.size.x);
         float parentScale = Mathf.Max(0.0001f, transform.lossyScale.x);

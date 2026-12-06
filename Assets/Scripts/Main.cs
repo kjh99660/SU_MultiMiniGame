@@ -91,6 +91,8 @@ public sealed class Main : MonoBehaviour
         Flow.Tick(Time.deltaTime);
         // 플레이어 얼굴(빌보드 눈)이 카메라를 보게 하고 표정 시간을 줄인다.
         Units.Tick(Time.deltaTime);
+        // 카메라 흔들림
+        Camera.Tick(Time.deltaTime);
         Audio.Tick(Time.deltaTime);
         UI.Tick(Time.deltaTime);
     }

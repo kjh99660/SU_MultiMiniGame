@@ -16,6 +16,10 @@ public sealed class HudView : IUIView<HudModel>
     private readonly Text _hint;
     private readonly Text _player1;
     private readonly Text _player2;
+    private readonly Image _spaceKey;
+    private readonly Text _spaceText;
+    private readonly Image _enterKey;
+    private readonly Text _enterText;
 
     public HudView(Transform canvas)
     {
@@ -36,6 +40,10 @@ public sealed class HudView : IUIView<HudModel>
         RectTransform hint = UIBuild.Rect("Hint", _root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 96f), new Vector2(1240f, 70f));
         _hintPanel = UIBuild.Panel(hint, UIBuild.Ink);
         _hint = UIBuild.Label(UIBuild.Fill("Text", hint, 10f), 30, UIBuild.Paper, TextAnchor.MiddleCenter);
+
+        // 힌트 양옆 키 표시: 누를 차례면 깜빡인다(1P 주황 SPACE, 2P 민트 ENTER).
+        _spaceKey = KeyBadge("SpaceKey", _root, -705f, "SPACE", UIBuild.Sword, out _spaceText);
+        _enterKey = KeyBadge("EnterKey", _root, 705f, "ENTER", UIBuild.Wand, out _enterText);
 
         _player1 = UIBuild.Label(UIBuild.Rect("Player1", _root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(30f, 24f), new Vector2(640f, 56f)), 32, UIBuild.Sword, TextAnchor.MiddleLeft, true);
         _player2 = UIBuild.Label(UIBuild.Rect("Player2", _root, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-30f, 24f), new Vector2(640f, 56f)), 32, UIBuild.Wand, TextAnchor.MiddleRight, true);
@@ -60,5 +68,29 @@ public sealed class HudView : IUIView<HudModel>
         UIBuild.Set(_hint, model.Hint);
         UIBuild.Set(_player1, model.Player1);
         UIBuild.Set(_player2, model.Player2);
+
+        float blink = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 5f));
+        ShowKey(_spaceKey, _spaceText, model.SpaceKey, UIBuild.Sword, blink);
+        ShowKey(_enterKey, _enterText, model.EnterKey, UIBuild.Wand, blink);
+    }
+
+    private static Image KeyBadge(string name, RectTransform root, float x, string label, Color color, out Text text)
+    {
+        RectTransform rect = UIBuild.Rect(name, root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(x, 106f), new Vector2(150f, 50f));
+        Image panel = UIBuild.Panel(rect, new Color(color.r * 0.25f, color.g * 0.25f, color.b * 0.25f, 0.9f));
+        text = UIBuild.Label(UIBuild.Fill("Text", rect), 28, color, TextAnchor.MiddleCenter, true);
+        UIBuild.Set(text, label);
+        panel.gameObject.SetActive(false);
+        return panel;
+    }
+
+    private static void ShowKey(Image panel, Text text, bool visible, Color color, float blink)
+    {
+        if (panel.gameObject.activeSelf != visible) panel.gameObject.SetActive(visible);
+        if (!visible) return;
+
+        Color c = color;
+        c.a = blink;
+        text.color = c;
     }
 }

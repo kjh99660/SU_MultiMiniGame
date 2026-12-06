@@ -30,6 +30,17 @@ public sealed class UIFeed
     public float BannerLeft;
     public float BannerTime;
 
+    // 화면 번쩍임(성공·실패, 큰 충돌)
+    public float FlashR;
+    public float FlashG;
+    public float FlashB;
+    public float FlashAlpha;
+    public float FlashLeft;
+    public float FlashTime;
+
+    // 소개 카드 그림(Resources/UIIcons/<이름>). 없으면 null
+    public string IntroIcon;
+
     public string Speaker;
     public string Speech;
     public float SpeechLeft;
@@ -41,8 +52,9 @@ public sealed class UIFeed
     public bool BannerVisible => BannerLeft > 0f;
     public bool SpeechVisible => SpeechLeft > 0f;
 
-    public void ShowIntro(string heading, string title, string verb, string sword, string wand, float seconds)
+    public void ShowIntro(string heading, string title, string verb, string sword, string wand, float seconds, string icon = null)
     {
+        IntroIcon = icon;
         IntroHeading = heading;
         IntroTitle = title;
         IntroVerb = verb;
@@ -62,6 +74,18 @@ public sealed class UIFeed
         Tone = tone;
         BannerLeft = seconds;
         BannerTime = seconds;
+    }
+
+    public void Flash(float r, float g, float b, float alpha, float seconds)
+    {
+        if (FlashLeft > 0f && alpha < FlashAlpha * (FlashLeft / FlashTime)) return;
+
+        FlashR = r;
+        FlashG = g;
+        FlashB = b;
+        FlashAlpha = alpha;
+        FlashLeft = seconds;
+        FlashTime = seconds;
     }
 
     public void Say(string speaker, string text, float seconds)
@@ -87,6 +111,7 @@ public sealed class UIFeed
         if (IntroLeft > 0f) IntroLeft -= deltaTime;
         if (BannerLeft > 0f) BannerLeft -= deltaTime;
         if (SpeechLeft > 0f) SpeechLeft -= deltaTime;
+        if (FlashLeft > 0f) FlashLeft -= deltaTime;
     }
 
     public void Clear()
@@ -94,6 +119,7 @@ public sealed class UIFeed
         IntroLeft = 0f;
         BannerLeft = 0f;
         SpeechLeft = 0f;
+        FlashLeft = 0f;
         Board.Clear();
         BoardVisible = false;
     }

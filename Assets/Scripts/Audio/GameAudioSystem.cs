@@ -20,6 +20,7 @@ public sealed class GameAudioSystem
     public bool Muted;
     public GameAudioHelper Speaker;
     public MusicTrack Track;
+    private float _duck;
 
     private float _wheels;
 
@@ -55,6 +56,12 @@ public sealed class GameAudioSystem
     }
 
     // 광차 바퀴 소리. 0이면 멈춘다. 1이 최고 속도
+    // 음악을 time초 동안 낮춘다(유령 섞기 같은 긴장 구간).
+    public void Duck(float time)
+    {
+        if (time > _duck) _duck = time;
+    }
+
     public void SetWheels(float speed)
     {
         _wheels = speed < 0f ? 0f : speed;
@@ -71,6 +78,12 @@ public sealed class GameAudioSystem
         if (!IsInitialized) return;
 
         float volume = Track == MusicTrack.Battle ? BattleVolume : Track == MusicTrack.Castle ? CastleVolume : 0f;
+        if (_duck > 0f)
+        {
+            _duck -= deltaTime;
+            volume *= 0.35f;
+        }
+
         // ESC 일시정지 중에는 음악과 바퀴 소리를 멈춘다(다시 열면 멈춘 자리부터).
         bool paused = Main.Instance.UI != null && Main.Instance.UI.IsMenuOpen;
         bool silent = Muted || paused;

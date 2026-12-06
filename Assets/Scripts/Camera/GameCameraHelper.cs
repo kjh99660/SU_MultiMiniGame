@@ -10,6 +10,10 @@ public sealed class GameCameraHelper
     private GameCameraSettings _settings;
     private bool _ownsSettings;
     private readonly Camera[] _cameras = new Camera[MaxSlots];
+    // 흔들림 없는 카메라 위치(Apply가 정한 자리)
+    private readonly Vector3[] _bases = new Vector3[MaxSlots];
+    private Color _tint;
+    private float _tintStrength;
 
     public void Initialize()
     {
@@ -76,6 +80,7 @@ public sealed class GameCameraHelper
         Vector3 target = new Vector3(origin.X, origin.Y, origin.Z) + settings.Target;
         Quaternion rotation = Quaternion.Euler(settings.Pitch, settings.Yaw, 0f);
         camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * settings.Distance, rotation);
+        _bases[slot] = camera.transform.position;
 
         camera.orthographic = settings.Orthographic;
         if (settings.Orthographic)
@@ -98,8 +103,28 @@ public sealed class GameCameraHelper
         if (background == CameraBackground.Dim) color = _settings.DimBackground;
         else if (background == CameraBackground.Highlight) color = _settings.HighlightBackground;
 
+        if (_tintStrength > 0f) color = Color.Lerp(color, _tint, _tintStrength);
         _cameras[slot].clearFlags = CameraClearFlags.SolidColor;
         _cameras[slot].backgroundColor = color;
+    }
+
+    public void SetTint(float r, float g, float b, float strength)
+    {
+        _tint = new Color(r, g, b, 1f);
+        _tintStrength = Mathf.Clamp01(strength);
+    }
+
+    // 모든 칸 카메라를 화면 기준 x(오른쪽), y(위)만큼 흔든다.
+    public void SetShake(float x, float y)
+    {
+        for (int i = 0; i < MaxSlots; i++)
+        {
+            Camera camera = _cameras[i];
+            if (camera == null) continue;
+
+            Transform view = camera.transform;
+            view.position = _bases[i] + view.right * x + view.up * y;
+        }
     }
 
     // 분할용 카메라는 지우고 메인 카메라 참조만 놓는다.

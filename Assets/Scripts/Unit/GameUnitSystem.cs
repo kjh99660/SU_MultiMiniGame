@@ -55,6 +55,14 @@ public sealed class GameUnitSystem
         Units.Tick(deltaTime);
     }
 
+    // 행동(통통 튐)·실수(움찔) 반응. playerIndex가 -1이면 두 사람 모두
+    public void Pulse(int playerIndex, bool hurt)
+    {
+        if (!IsInitialized) return;
+
+        Units.Pulse(playerIndex, hurt);
+    }
+
     // 얼굴 표정. playerIndex가 -1이면 두 사람 모두, duration이 0이면 다음 표정 변경이나 재생성까지 유지
     public void SetMood(int playerIndex, FaceMood mood, float duration)
     {

@@ -8,7 +8,7 @@ using System.Collections.Generic;
 // 보드 좌표는 프로토타입 그대로(x: 좌우, y: 깊이)이며, 월드에서는 z = DepthCenter - y로 놓는다.
 // 화면: 작업대마다 화로·물통(모루는 방 프리팹의 PropSpot), 지금 작업대의 칼날(열기에 따라 색), 칠 끝 표시, 열기 게이지,
 // 제한 시간 점 고리, 망치·불티·김·연기 효과, 자리로 가야 할 사람의 화살표(IRuleVisuals)
-public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVisuals
+public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVisuals, IRuleCues
 {
     public const float RoomDuration = 60f;
 
@@ -38,12 +38,12 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
     private static readonly string[] Names = { "펄펄 대장간", "함께 담금질", "공명 세 박자" };
     private static readonly string[] Verbs =
     {
-        "2P는 화로 앞 민트색 자리에서 ENTER를 꾹 눌러 칼날을 달구고, 게이지가 금빛 칸에 들어오면 손을 떼요. 1P는 칼날 끝 주황색 자리에 서 있다가 칼날이 금빛이 되면 SPACE로 쳐요. 반대쪽 끝도 한 번 더, 마지막에 2P가 물통 자리에서 ENTER로 담금질하면 한 자루 완성!",
-        "쇠를 잡아 신호에 맞춰 담가요.",
-        "왼쪽 → 가운데 → 오른쪽을 새겨요."
+        "칼날을 달구고 두드린 뒤 담금질하면 한 자루가 완성돼요.\n2P는 화로 앞 민트색 자리에서 ENTER를 꾹 눌러 칼날을 달궈요.\n게이지가 금빛 칸에 들어오면 손을 떼요.\n1P는 칼날 끝 주황색 자리에 서 있다가, 칼날이 금빛이 되면 SPACE로 내리쳐요.\n반대쪽 끝도 같은 방법으로 한 번 더 두드려요.\n마지막으로 2P가 물통 자리에서 ENTER를 누르면 담금질 끝!",
+        "1P는 왼쪽 자리에서 SPACE를 꾹 눌러 쇠를 붙잡아요.\n압력 게이지가 가득 차면 2P가 오른쪽 자리에서 제한 시간 안에 ENTER로 담가요.\n1P가 손을 떼면 처음부터 다시 해야 해요.",
+        "왼쪽 끝 → 가운데 → 오른쪽 끝 순서로 새겨요.\n양 끝은 1P가 SPACE로, 가운데는 2P가 ENTER로 쳐요.\n박자를 놓치면 처음부터 다시 해요."
     };
-    private static readonly string[] SwordActions = { "SPACE 표시된 끝 치기", "SPACE 꾹 쇠 고정하기", "SPACE 양끝 새기기" };
-    private static readonly string[] WandActions = { "ENTER 꾹 금빛까지 달구고 놓기", "ENTER 신호에 담그기", "ENTER 가운데 새기기" };
+    private static readonly string[] SwordActions = { "SPACE 표시된 끝 내리치기", "SPACE 꾹 눌러 쇠 붙잡기", "SPACE 양 끝 새기기" };
+    private static readonly string[] WandActions = { "ENTER 꾹 눌러 달구기, 금빛에서 떼기  ·  ENTER 담금질", "ENTER 게이지가 차면 담그기", "ENTER 가운데 새기기" };
 
     public string Verb => Verbs[_mode];
     public string Sword => "1P   WASD 이동  ·  " + SwordActions[_mode];
@@ -102,7 +102,17 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         public float Z;
         public float Side;
         public float Age;
+        // 불티 개수(금빛 구간 한가운데서 칠수록 많다)
+        public int Sparks;
     }
+
+    private readonly List<RuleCue> _cues = new List<RuleCue>();
+    // 다음 작업대 안내(완성 직후 새 작업대 위 큰 표시) 남은 시간
+    private float _guide;
+    private const float GuideTime = 1.4f;
+    // 완성 칼날 거치대(앞 왼쪽 구석)
+    private const float RackX = -4.6f;
+    private const float RackZ = -2.55f;
 
     private readonly List<Effect> _effects = new List<Effect>();
     private readonly List<string> _sounds = new List<string>();
@@ -265,7 +275,14 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         else if (_mode == 1) AddEffect(true, fx1, 0.3f, DepthCenter - fy1, 0f);
         else AddEffect(true, stationX, AnvilTop, AnvilZ, 0f);
         _sounds.Add(SoundId.ForgeQuench);
+        _cues.Add(RuleCue.Act(_mode == 2 ? Patterns[_mode][Math.Max(0, _beats - 1)] : 1));
         Complete++;
+        if (Complete < Needed)
+        {
+            _cues.Add(RuleCue.Banner("한 자루 완성!  " + Complete + "/" + Needed, BannerTone.Good, 1f));
+            _cues.Add(RuleCue.Flash(1f, 0.8f, 0.4f, 0.2f, 0.25f));
+            _guide = GuideTime;
+        }
         _flash = 0.38f;
         _beats = 0;
         _notice = "";
@@ -283,6 +300,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
 
         _time += deltaTime;
         _heating = false;
+        _guide = Math.Max(0f, _guide - deltaTime);
         for (int i = _effects.Count - 1; i >= 0; i--)
         {
             Effect effect = _effects[i];
@@ -339,6 +357,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
                     _phase = Phase.Overheat;
                     _notice = "너무 뜨거워요";
                     _sounds.Add(SoundId.ForgeOverheat);
+                    _cues.Add(RuleCue.Hurt(1));
                 }
             }
             else if (InBand())
@@ -382,12 +401,22 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             {
                 Reset(Phase.Heat, "식었어요");
                 _sounds.Add(SoundId.ForgeCool);
+                _cues.Add(RuleCue.Hurt(0));
             }
             else if (near0 && strike)
             {
                 int side = StrikeSide();
                 AddEffect(false, Stations[_target] + side * BladeReach, AnvilTop + 0.05f, AnvilZ, side);
+                // 금빛 구간 한가운데서 쳤을수록 불티가 많다(판정과는 상관없음).
+                HeatBand(out float bandLow, out float bandHigh);
+                float centered = 1f - Math.Min(1f, Math.Abs(_heat - (bandLow + bandHigh) * 0.5f) / Math.Max(0.01f, (bandHigh - bandLow) * 0.5f));
+                Effect strikeEffect = _effects[_effects.Count - 1];
+                strikeEffect.Sparks = 6 + (int)Math.Round(centered * 12f);
+                _effects[_effects.Count - 1] = strikeEffect;
                 _sounds.Add(SoundId.ForgeHammer);
+                _cues.Add(RuleCue.Act(0));
+                _cues.Add(RuleCue.Hitstop(0.05f));
+                _cues.Add(RuleCue.Shake(0.06f + centered * 0.06f, 0.15f));
                 _beats++;
                 Reset(Phase.Flip, null);
                 if (_beats == 2) OpenWindow(Phase.Quench, _waterWindow);
@@ -409,6 +438,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             _beats = 0;
             Reset(Phase.Heat, "담금질을 놓쳤어요");
             _sounds.Add(SoundId.ForgeCool);
+            _cues.Add(RuleCue.Hurt(1));
             return;
         }
 
@@ -430,12 +460,14 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             {
                 OpenWindow(Phase.Dip, _clampWindow);
                 _sounds.Add(SoundId.ForgeReady);
+                _cues.Add(RuleCue.Act(0));
             }
         }
         else if (_windowLeft <= 0f)
         {
             Reset(Phase.Brace, "담금질을 놓쳤어요");
             _sounds.Add(SoundId.ForgeCool);
+            _cues.Add(RuleCue.Hurt(1));
         }
         else if (near1 && p2.Action)
         {
@@ -452,6 +484,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         if (timed && _windowLeft <= 0f)
         {
             _beats = 0;
+            _cues.Add(RuleCue.Hurt(next));
             Reset(Phase.Echo, "박자를 놓쳤어요");
             _sounds.Add(SoundId.ForgeCool);
         }
@@ -460,6 +493,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             float side = next == 0 ? StrikeSide() : 0f;
             AddEffect(false, Stations[_target] + side * BladeReach, AnvilTop + 0.05f, AnvilZ, side == 0f ? 1f : side);
             _sounds.Add(SoundId.ForgeHammer);
+            _cues.Add(RuleCue.Act(next));
             if (++_beats == Patterns[_mode].Length) Finish();
             else OpenWindow(Phase.Echo, _echoWindow);
         }
@@ -494,11 +528,17 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
 
     public float Wheels => 0f;
 
+    public void DrainCues(List<RuleCue> cues)
+    {
+        cues.AddRange(_cues);
+        _cues.Clear();
+    }
+
     // ---- 3D 오브젝트 ----
 
     private void AddEffect(bool steam, float x, float y, float z, float side)
     {
-        _effects.Add(new Effect { Steam = steam, X = x, Y = y, Z = z, Side = side, Age = 0f });
+        _effects.Add(new Effect { Steam = steam, X = x, Y = y, Z = z, Side = side, Age = 0f, Sparks = 10 });
     }
 
     private static void Add(List<RuleVisual> visuals, string model, float x, float y, float z, float scale = 1f, float yaw = 0f, float pitch = 0f)
@@ -517,9 +557,22 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             bool roaring = station == _target && (_heating || _phase == Phase.Overheat);
             float flicker = 1f + 0.09f * (float)Math.Sin(_time * 11f + station * 2.1f);
             Add(visuals, "forge_flame", sx + HearthPadX, 0.62f, HearthZ - 0.08f, (roaring ? 1.3f : 0.65f) * flicker, _time * 40f % 360f);
+            // 화로 불빛: 달굴수록 밝다.
+            Add(visuals, "@light_fire", sx + HearthPadX, 1.1f, HearthZ - 0.6f, (roaring ? 3.2f : 1.4f) * flicker);
         }
 
+        // 완성한 칼날 거치대
+        Add(visuals, "forge_rack", RackX, 0f, RackZ);
+        for (int i = 0; i < Complete && i < 3; i++) Add(visuals, "forge_blade_done", RackX - 0.5f + i * 0.5f, 0.16f, RackZ);
+
         float x = Stations[_target];
+        // 다음 작업대 안내: 새 작업대 위에 큰 표시가 내려앉는다.
+        if (_guide > 0f)
+        {
+            float k = _guide / GuideTime;
+            Add(visuals, "forge_mark", x, AnvilTop + 0.4f + k * 1.4f, AnvilZ, 1.6f + k, _time * 200f % 360f);
+        }
+
         BladeVisual(visuals, x);
         MarkVisual(visuals, x);
         GaugeVisual(visuals, x);
@@ -683,9 +736,10 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
                 Add(visuals, "forge_hammer", effect.X + side * 0.5f, effect.Y, effect.Z, 0.55f, 90f, -side * swing);
             }
 
-            for (int k = 0; k < 10; k++)
+            int sparks = Math.Max(1, effect.Sparks);
+            for (int k = 0; k < sparks; k++)
             {
-                double angle = k * 0.628 + 0.3;
+                double angle = k * (Math.PI * 2 / sparks) + 0.3;
                 float up = 2.2f + (k % 3) * 0.5f;
                 float sx = effect.X + (float)Math.Cos(angle) * 1.6f * t;
                 float sy = effect.Y + up * t - 4.9f * t * t;

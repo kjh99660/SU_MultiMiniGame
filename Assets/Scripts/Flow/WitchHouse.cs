@@ -56,6 +56,7 @@ public sealed class WitchHouse
     private float _elapsed;
     private float _countdownLeft;
     private float _visitTime;
+    private int _turnCount = -1;
     private int _visitUnits;
 
     private int _turnFrom;
@@ -138,6 +139,18 @@ public sealed class WitchHouse
     {
         if (IsActive) _forced = result;
     }
+
+    // 마녀가 말하거나 저주를 거는 중(마녀 모델 손짓)
+    public bool Casting => _hasTalk || _spellActive;
+
+    // 다음 회전까지 남은 시간(HUD 막대). 돌 곳이 없거나 진행 중이 아니면 -1
+    public float NextTurnIn(RunFlow run)
+    {
+        if (Phase != WitchPhase.Active || run == null || !AnyOtherUncleared(run)) return -1f;
+        return Math.Max(0f, VisitLimit(Sector) - _visitTime);
+    }
+
+    public float TurnSpan => VisitLimit(Sector);
 
     private static float VisitLimit(int sector)
     {
@@ -290,6 +303,11 @@ public sealed class WitchHouse
 
         bool canTurn = AnyOtherUncleared(run);
         bool dueForTurn = canTurn && _visitTime >= VisitLimit(Sector) - TurnWarning;
+
+        // 회전 예고 3초 전부터 1초마다 째깍
+        int count = canTurn ? (int)Math.Ceiling(VisitLimit(Sector) - TurnWarning - _visitTime) : -1;
+        if (count >= 1 && count <= 3 && count != _turnCount) Play(SoundId.Count);
+        _turnCount = count;
         if (SpellReady(run) && (_spellCount == 0 || !dueForTurn)) Announce(WitchTalkKind.Curse, CurseWarning, Sector, flow);
         // 한 번 성공하면 돌던 프로토타입 규칙도 최소 시간이 지난 뒤에만
         else if (dueForTurn || canTurn && rule.Complete > _visitUnits && _visitTime >= MinVisit - TurnWarning) AnnounceTurn(run, TurnWarning, flow);

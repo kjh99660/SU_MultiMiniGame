@@ -171,7 +171,16 @@ public sealed class GameRunHelper
                 new Vector3(origin.X + data.Position.X, origin.Y + data.Position.Y, origin.Z + data.Position.Z),
                 Quaternion.Euler(data.Pitch, data.Yaw, 0f));
             float scale = data.Scale <= 0f ? 1f : data.Scale;
-            item.transform.localScale = new Vector3(scale, scale, scale);
+            if (data.Model.StartsWith(LightPrefix, System.StringComparison.Ordinal))
+            {
+                // 내장 조명: Scale이 밝기
+                Light light = item.GetComponent<Light>();
+                if (light != null) light.intensity = scale;
+            }
+            else
+            {
+                item.transform.localScale = new Vector3(scale, scale, scale);
+            }
         }
 
         foreach (KeyValuePair<string, List<GameObject>> pair in pools)
@@ -400,9 +409,25 @@ public sealed class GameRunHelper
     private static readonly Color SlashColor = new Color(1f, 0.74f, 0.45f, 1f);
     private Mesh _slashMesh;
 
+    // 내장 조명(@light_fire: 불빛 주황, @light_witch: 마녀 보라). RuleVisual.Scale이 밝기
+    private const string LightPrefix = "@light_";
+
+    private static GameObject CreateLight(string key)
+    {
+        GameObject item = new GameObject(key);
+        Light light = item.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.shadows = LightShadows.None;
+        bool witch = key == LightPrefix + "witch";
+        light.color = witch ? new Color(0.72f, 0.42f, 1f) : new Color(1f, 0.55f, 0.22f);
+        light.range = witch ? 6f : 3.6f;
+        return item;
+    }
+
     private GameObject CreateVisual(string key)
     {
         if (key == SlashKey) return CreateSlash();
+        if (key.StartsWith(LightPrefix, System.StringComparison.Ordinal)) return CreateLight(key);
 
         if (!_visualModels.TryGetValue(key, out GameObject model))
         {

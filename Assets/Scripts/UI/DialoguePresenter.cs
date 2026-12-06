@@ -37,6 +37,15 @@ public sealed class DialoguePresenter : IPresenter
         model.IntroSword = feed.IntroSword;
         model.IntroWand = feed.IntroWand;
         model.IntroAlpha = Fade(feed.IntroLeft);
+        model.IntroIcon = feed.IntroIcon;
+
+        if (feed.FlashLeft > 0f && feed.FlashTime > 0f)
+        {
+            model.FlashR = feed.FlashR;
+            model.FlashG = feed.FlashG;
+            model.FlashB = feed.FlashB;
+            model.FlashAlpha = feed.FlashAlpha * (feed.FlashLeft / feed.FlashTime);
+        }
 
         model.Banner = feed.BannerVisible;
         model.BannerText = feed.Banner;
