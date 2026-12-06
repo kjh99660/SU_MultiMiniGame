@@ -47,6 +47,22 @@ public sealed class GameUnitSystem
         }
     }
 
+    // 매 프레임 Flow.Tick(유닛 배치) 다음에 호출한다. 얼굴 빌보드와 표정 시간
+    public void Tick(float deltaTime)
+    {
+        if (!IsInitialized) return;
+
+        Units.Tick(deltaTime);
+    }
+
+    // 얼굴 표정. playerIndex가 -1이면 두 사람 모두, duration이 0이면 다음 표정 변경이나 재생성까지 유지
+    public void SetMood(int playerIndex, FaceMood mood, float duration)
+    {
+        if (!IsInitialized) return;
+
+        Units.SetMood(playerIndex, mood, duration);
+    }
+
     public void Shutdown()
     {
         if (!IsInitialized) return;

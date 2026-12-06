@@ -1,17 +1,9 @@
-newmtl c87553f
-Kd 0.529 0.333 0.247
+newmtl cart_wood
+Kd 0.659 0.459 0.361
 
-newmtl c51323a
-Kd 0.318 0.196 0.227
+newmtl cart_iron
+Kd 0.216 0.173 0.255
 
-newmtl c261834
-Kd 0.149 0.094 0.204
+newmtl cart_gold
+Kd 0.941 0.718 0.467
 
-newmtl c9b522f
-Kd 0.608 0.322 0.184
-
-newmtl c758498
-Kd 0.459 0.518 0.596
-
-newmtl ce8a858
-Kd 0.910 0.659 0.345

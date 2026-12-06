@@ -1,35 +1,9 @@
-newmtl c372c41
-Kd 0.216 0.173 0.255
-
-newmtl c6c4d4d
-Kd 0.424 0.302 0.302
-
-newmtl c473746
-Kd 0.278 0.216 0.275
-
-newmtl c79565b
-Kd 0.475 0.337 0.357
-
-newmtl ca8755c
+newmtl cart_wood
 Kd 0.659 0.459 0.361
 
-newmtl c857a93
-Kd 0.522 0.478 0.576
+newmtl cart_iron
+Kd 0.216 0.173 0.255
 
-newmtl cf0b777
+newmtl cart_gold
 Kd 0.941 0.718 0.467
 
-newmtl c8a655a
-Kd 0.541 0.396 0.353
-
-newmtl c755548
-Kd 0.459 0.333 0.282
-
-newmtl c936659
-Kd 0.576 0.400 0.349
-
-newmtl cfff1d7
-Kd 1.000 0.945 0.843
-
-newmtl c8f585d
-Kd 0.561 0.345 0.365

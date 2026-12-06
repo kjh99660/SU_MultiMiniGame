@@ -1,0 +1,5 @@
+newmtl sword
+Kd 1.000 1.000 1.000
+map_Kd sword_c.png
+bump sword_n.png
+

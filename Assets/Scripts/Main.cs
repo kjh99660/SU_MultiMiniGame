@@ -89,6 +89,8 @@ public sealed class Main : MonoBehaviour
         // 런, 마녀의 집, 컷씬, 흐름 이벤트 처리, 유닛 이동, 규칙의 효과음은 Flow.Tick 안에서 이 순서로 진행된다.
         // 음악 전환과 광차 바퀴 소리는 Audio.Tick에서 부드럽게 바꾼다.
         Flow.Tick(Time.deltaTime);
+        // 플레이어 얼굴(빌보드 눈)이 카메라를 보게 하고 표정 시간을 줄인다.
+        Units.Tick(Time.deltaTime);
         Audio.Tick(Time.deltaTime);
         UI.Tick(Time.deltaTime);
     }

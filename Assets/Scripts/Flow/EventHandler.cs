@@ -244,6 +244,7 @@ public sealed class FlowEventHandler
         PlayerData player = Main.Instance.Data.Players[e.Player];
         player.SetForm(e.FormId, true);
         Main.Instance.Units.RefreshAppearance();
+        Main.Instance.Units.SetMood(e.Player, FaceMood.Hurt, 1.6f);
         _flow.Stages.Log((e.Player + 1) + "P가 " + player.Form.Name + "(으)로 바뀌었어요 (강화 +" + player.Level + " 유지)");
         Feed.ShowBanner((e.Player + 1) + "P가 " + player.Form.Name + "(으)로!", BannerTone.Witch, 1.6f);
     }
@@ -257,6 +258,7 @@ public sealed class FlowEventHandler
         Main.Instance.Audio.Play(e.Won ? SoundId.Win : SoundId.Lose);
         Feed.HideIntro();
         Feed.ShowBanner(e.Won ? "결계 돌파!" : "시간 초과… 결계 돌파 실패", e.Won ? BannerTone.Good : BannerTone.Bad, 2.6f);
+        if (!e.Won) Main.Instance.Units.SetMood(-1, FaceMood.Cry, 0f);
         BeginSequence(e.Won ? SequenceKind.Victory : SequenceKind.Defeat);
     }
 
@@ -295,6 +297,8 @@ public sealed class FlowEventHandler
         Run.PendingPlayer = player;
         Run.PendingForm = FormCatalog.PickFailureForm(room, current, Run.Losses[room]);
         Run.Losses[room]++;
+        // 벌받을 사람은 아픈 표정(방이 바뀌어 유닛을 다시 만들 때까지)
+        Main.Instance.Units.SetMood(player, FaceMood.Hurt, 0f);
 
         _flow.Stages.Log(RunFlow.StageNames[room] + " 실패 · 마녀: 둘이 손발이 영 안 맞는군. 어디, 누굴 벌줄까?");
         BeginSequence(SequenceKind.FailureSpell);

@@ -123,4 +123,8 @@ MonoBehaviour:
   HeightOffset: 1
   FormScale: 1.4
   BodyColor: {r: 0.3, g: 0.75, b: 0.95, a: 1}
+  FaceHeight: 0.42
+  FacePropHeight: 0.6
+  FaceSize: 0.45
+  FaceForward: 0.12
   PlayerIndex: 0

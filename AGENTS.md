@@ -48,7 +48,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | 컴포넌트 | `PlayerUnit`, `MinigameStage`, `PropSpot` | 프리팹에 붙는 MonoBehaviour. `Update` 없이 데이터와 Helper가 호출하는 메서드만 가짐 |
 | 미니게임 규칙 | `IMinigameRule` 구현(캠페인 `CartRule`, `ForgeRule`, `PrisonRule` / 아케이드 `ArcadeRule` 파생 5종, `ArcadeBossRule`) | 순수 C#. 판정과 액터(플레이어) 위치를 가짐. 아래 「미니게임 규칙」, 「아케이드」 참고 |
 
-- 초기화 순서는 `Data → Audio → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Audio.Tick → UI.Tick(HUD, 대사)`이며, 유닛 배치와 규칙의 효과음 재생은 `Flow.Tick` 안에서 호출됩니다.
+- 초기화 순서는 `Data → Audio → Flow → Scene → Camera → Units → UI → Input`, 정리는 그 역순입니다. 프레임 순서는 `Input.Tick → Flow.Tick → Units.Tick(얼굴 빌보드) → Audio.Tick → UI.Tick(HUD, 대사)`이며, 유닛 배치와 규칙의 효과음 재생은 `Flow.Tick` 안에서 호출됩니다.
 - 시스템 계층에서 좌표가 필요하면 `Vector3` 대신 `WorldPosition`(`Assets/Scripts/Data`)을 씁니다.
 - 시스템 간 접근은 `Main.Instance.<System>`으로 합니다. DI 컨테이너, 서비스 로케이터, 공통 추상 베이스 클래스, 구독형 이벤트 버스는 만들지 않습니다. 흐름 이벤트 큐는 아래 「흐름 이벤트 규칙」을 따릅니다.
 - 새 스크립트에 `Update`를 넣지 않습니다. 프레임 처리가 필요하면 시스템의 `Tick`에서 호출합니다.
@@ -92,6 +92,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 좌표는 미니게임 기준점에서의 상대 위치이며 바닥은 XZ 평면입니다. 프로토타입의 보드 좌표를 옮길 때 변환 방법을 규칙 주석에 적습니다.
 - `GetMarkers`로 바닥 자리 표시(플레이어가 설 곳, 지금 행동할 곳)를 내보내면 `GameRunHelper`가 원판으로 그립니다. 1P 주황, 2P 민트, 지금 행동할 곳은 금색입니다.
 - 규칙이 `IRuleVisuals`를 구현하면 `GetVisuals`로 3D 오브젝트(`RuleVisual`: 모델 이름, 위치, 크기, 회전)를 내보내고, `GameRunHelper`가 `Assets/Resources/Visuals`의 모델을 모델별 풀로 그립니다. 지금은 `CartRule`(선로, 광차와 바퀴, 위험물, 2P 마법탄, 1인칭 표적·적 화살, 부서짐 효과, 충돌 시 광차 흔들림과 튕겨 나가는 위험물, 1P 베기 궤적)만 씁니다. 모델 이름이 `@`로 시작하면 `GameRunHelper`가 코드로 만드는 내장 모델입니다(`@slash`: 칼날 궤적).
+- **전달받은 모델:** 아트 담당이 준 FBX는 그대로 넣지 않고 OBJ+MTL로 변환해 넣습니다(로우폴리 `Retopo_*`만, 하이폴리 원본 제외, Blender 축·단위 변환을 굽고 규칙 좌표 크기에 맞춤). 텍스처는 `<모델>_c.png`(색상)·`<모델>_n.png`(노멀맵, `.meta`에 Normal map 지정)로 같은 폴더에 두고 MTL `map_Kd`·`bump`로 연결합니다. 텍스처가 없는 모델은 프로토타입 색을 MTL `Kd`로 칠합니다. 변환한 것: `Visuals/runaway_rail`(Rail.fbx, 길이 3.36), `runaway_cart_body`·`runaway_wheel`(Minecart.fbx를 몸체와 바퀴로 분리), `runaway_boulder`·`_2`·`_3`(stone_05·02·01), 선로 옆 장식 `mine_timber`·`woodbox`·`amethyst_002`·`_003`, `Forms/anvil`(anvil.fbx의 Retopo_anvil)·`crystal`(amethyst_001)·`cart`(Minecart.fbx)·`sword`·`wand`(hero.fbx의 Retopo_sword·Retopo_Staff).
 - 같은 인터페이스의 `GetHitboxes`는 판정에 쓰는 실제 범위(`RuleHitbox`, 축에 맞춘 상자)를 내보내고 `GameRunHelper`가 모서리 12개로 그립니다. 공격 판정에 높이가 없어서 바닥에 납작한 사각형으로 그립니다. 광차: 일반 주행은 공격하는 순간(1P 베기 범위, 2P 마법 범위), 1인칭은 늘(1P 화면 폭 × 사거리, 2P 조준 너비 × 사거리). 맞혔거나 지금 누르면 맞으면 금색입니다.
 - 광차 1인칭 구간은 표적을 실제 거리만큼 앞(앞 거리 × 0.14)에, 화면 좌우만큼 옆에 세웁니다. 판정은 좌우와 거리로만 하고 높이는 쓰지 않습니다(프로토타입과 다름).
 - 같은 인터페이스의 `GetArrows`는 입력을 받는 칸에서 플레이어가 지금 공격할 수 있는 대상까지의 화살표(`RuleArrow`)를 내보냅니다. `GameRunHelper`가 평평한 화살표 메시로 그립니다(1P 주황, 2P 민트, 지금 누르면 맞으면 금색). 모델은 프로토타입 메시(`Assets/Reference/Meshes`)의 사본입니다.
@@ -152,7 +153,8 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 - 플레이어 상태는 `GameDataSystem.Players`(`PlayerData`: 형태 Id, 강화 레벨)에 있습니다. 형태와 프랍 표, 방 패배 변신 일정은 `Data/FormCatalog.cs`에 있습니다(프로토타입 표 그대로).
 - 형태: 1P 검, 2P 지팡이에서 시작합니다. 방마다 프랍 5개(소유 1P/2P/공용, 능력)가 있고, 패배나 마녀의 저주로 그중 하나로 바뀝니다. 형태는 외형과 판정을 함께 바꿉니다.
-- 외형 모델은 `Assets/Resources/Forms/<형태 Id>.obj`(프로토타입 메시를 OBJ로 추출, 높이 1로 정규화)입니다. 기본 무기는 플레이어 프리팹의 원래 도형을 씁니다.
+- 외형 모델은 `Assets/Resources/Forms/<형태 Id>.obj`(높이 1, 바닥 기준으로 정규화)입니다. 대부분 프로토타입 메시에서 추출했고, `anvil`·`crystal`·`cart`·`sword`·`wand`는 아트 담당이 준 FBX에서 변환했습니다(아래 "전달받은 모델"). 기본 무기(검, 지팡이)는 플레이어 시작 캐릭터로, `Forms/sword`·`Forms/wand`가 있으면 그 모델, 없으면 플레이어 프리팹의 원래 도형을 씁니다.
+- 플레이어 얼굴(눈)은 `Resources/Faces/<sword|wand>_face(_hurt, _cry).png` 스프라이트 빌보드입니다. `PlayerUnit`이 외형과 별도 자식으로 들고 있어서 프랍으로 바뀌어도 유지되고, `GameUnitSystem.Tick` → `GameUnitHelper.Tick` → `PlayerUnit.TickFace`가 매 프레임 카메라를 보게 합니다. 기본 무기일 때는 모델 높이의 `FaceHeight` 비율, 프랍일 때는 모델 경계 상자의 `FacePropHeight` 높이 앞면에 붙습니다(값은 Player1·2 프리팹). 표정은 `Units.SetMood(플레이어, FaceMood, 시간)`으로 바꿉니다: 방 실패 시 벌받는 사람 아픈 표정, 결계 저주 1.6초 아픈 표정, 결계 실패 시 둘 다 우는 표정.
 - 플레이어 프리팹은 `Assets/Resources/Prefabs/Player1`, `Player2`입니다. 칸마다 두 명씩 생성되고, 형태가 바뀌면 `Units.RefreshAppearance()`로 모든 칸에 적용합니다.
 - 방 맵에는 `PropSpot`(PropKey = 형태 Id)만 두고, 생성할 때 그 자리에 `Resources/Forms` 모델을 놓습니다. 아케이드는 형태가 바뀌지 않습니다(검, 지팡이 고정).
 - 키를 바꿀 때는 `GameInputBindings.cs`만 고칩니다. 다른 곳에 키 경로를 쓰지 않습니다.

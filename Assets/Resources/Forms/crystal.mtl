@@ -1,17 +1,3 @@
-newmtl c261834
-Kd 0.149 0.094 0.204
-
-newmtl c514e6c
-Kd 0.318 0.306 0.424
-
-newmtl ca857ee
+newmtl amethyst
 Kd 0.659 0.341 0.933
 
-newmtl cc68bfa
-Kd 0.776 0.545 0.980
-
-newmtl c64d9ba
-Kd 0.392 0.851 0.729
-
-newmtl cf0b7ff
-Kd 0.941 0.718 1.000

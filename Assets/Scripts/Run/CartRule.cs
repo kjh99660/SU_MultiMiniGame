@@ -47,6 +47,14 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float HopDuration = 0.30f;
     // 선로 모델 한 칸의 길이(3.36 × ModelScale)
     private const float RailLength = 1.848f;
+    // 바퀴 모델(Minecart.fbx에서 분리)의 중심 위치와 반지름. 몸체 모델 좌표
+    private const float WheelX = 0.844f;
+    private const float WheelY = 0.288f;
+    private const float WheelZ = 0.668f;
+    // 선로 옆 장식(갱목, 나무상자, 자수정) 간격과 거리
+    private const float DecorSpacing = 4.2f;
+    private const float DecorX = 3.6f;
+    private static readonly string[] BoulderModels = { "runaway_boulder", "runaway_boulder_2", "runaway_boulder_3" };
     private const float BurstTime = 0.35f;
     // 1P 베기 연출: 칼날 궤적이 보이는 시간, 내딛는 시간과 거리
     private const float SlashTime = 0.26f;
@@ -1063,6 +1071,27 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     }
 
+    // 선로 양옆 장식. 선로와 같은 속도로 흐르고, 판정과는 상관없다.
+    // 칸마다 양쪽에 갱목(팔이 선로 쪽), 칸 사이에는 왼쪽 나무상자와 오른쪽 자수정
+    private void Decor(List<RuleVisual> visuals)
+    {
+        float travelled = _distance * AheadScale;
+        float offset = -travelled % DecorSpacing;
+        if (offset < 0f) offset += DecorSpacing;
+        int first = (int)Math.Floor(travelled / DecorSpacing);
+        for (int k = 0; ; k++)
+        {
+            float z = -4.2f + offset + k * DecorSpacing;
+            if (z > 6f) break;
+            Add(visuals, "mine_timber", -DecorX, 0f, z, 0.36f, -90f);
+            Add(visuals, "mine_timber", DecorX, 0f, z, 0.36f, 90f);
+            float mid = z + DecorSpacing * 0.5f;
+            int n = first + k;
+            Add(visuals, "woodbox", -DecorX + 0.25f, 0f, mid, 0.3f, n * 23 % 40 - 20);
+            Add(visuals, n % 2 == 0 ? "amethyst_002" : "amethyst_003", DecorX - 0.1f, 0f, mid, 0.42f, n * 71 % 360);
+        }
+    }
+
     // 1인칭 화면 좌우(x)와 앞 거리를 규칙 좌표로. 높이는 고정값(판정에 높이가 없다)
     private static WorldPosition AimWorld(float x, float ahead, float height)
     {
@@ -1126,16 +1155,18 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             for (float z = -4.2f + offset; z < 4.4f; z += RailLength) Add(visuals, "runaway_rail", LaneX(lane), 0.03f, z);
         }
 
+        Decor(visuals);
+
         // 광차와 바퀴. 탄 두 사람은 유닛(GetActor)이 같은 높이로 따라온다.
         float x = LaneX(_lane) + Shake;
         float lift = Lift;
         Add(visuals, "runaway_cart_body", x, lift, CartZ);
-        float spin = _distance * AheadScale / (0.31f * ModelScale) * 57.2958f;
+        float spin = _distance * AheadScale / (WheelY * ModelScale) * 57.2958f;
         for (int side = -1; side <= 1; side += 2)
         {
             for (int end = -1; end <= 1; end += 2)
             {
-                Add(visuals, "runaway_wheel", x + side * 1.05f * ModelScale, lift + 0.31f * ModelScale, CartZ + end * 1.05f * ModelScale, ModelScale, side < 0 ? 180f : 0f, side < 0 ? -spin : spin);
+                Add(visuals, "runaway_wheel", x + side * WheelX * ModelScale, lift + WheelY * ModelScale, CartZ + end * WheelZ * ModelScale, ModelScale, side < 0 ? 180f : 0f, side < 0 ? -spin : spin);
             }
         }
 
@@ -1155,7 +1186,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             switch (hazard.Type)
             {
                 case HazardType.Rock:
-                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_boulder", LaneX(hazard.Lanes[j]), 0f, z);
+                    for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, BoulderModels[(hazard.Id + j) % BoulderModels.Length], LaneX(hazard.Lanes[j]), 0f, z, ModelScale, (hazard.Id * 67 + j * 113) % 360);
                     break;
                 case HazardType.Pit:
                     for (int j = 0; j < hazard.Lanes.Length; j++) Add(visuals, "runaway_broken_rail", LaneX(hazard.Lanes[j]), 0.05f, z);
