@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 // 지하 감옥 규칙. 프로토타입 HTML의 buildPrison을 옮겼다.
 // 열쇠 하나마다 미션 하나를 푼다. 방은 세 미션을 섞은 순서로 열쇠 3개, 결계 구역은 지정 미션부터 2개.
-// 0 도깨비 야바위: 유령 다섯 중 열쇠를 든 유령을 쳐서 확인하고, 세 번 섞인 뒤 다시 찾아 친다.
+// 0 도깨비 야바위: 유령 다섯 중 열쇠를 든 유령을 쳐서 확인하고, 다섯 번 섞인 뒤 다시 찾아 친다.
 // 1 맞물림 금고: 1P가 손잡이를 돌려 금빛 홈에 맞추면, 2P가 민트 구간에서 핀을 꽂는다. 핀 2개
 // 2 메아리 종탑: 한 사람이 종 3개를 원하는 순서로 연달아 치면, 순서를 다시 들려준 뒤 짝이 같은 순서로 따라 친다. 2번
 //   (프로토타입은 빛난 종 하나를 치고 짝이 같은 음으로 답하는 3번이었으나 개발 담당 지시로 바꿈)
@@ -124,6 +124,10 @@ public sealed class PrisonRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVi
     private readonly Ghost[] _ghosts = new Ghost[5];
     private int _keeper;
     private int _swaps;
+    // 섞는 횟수(프로토타입 3번, 개발 담당 지시 2026-12-07로 5번)
+    private const int ShuffleSwaps = 5;
+    // 섞는 전체 시간은 프로토타입(0.36초 × 3번 = 1.08초) 그대로 두고, 한 번 섞는 시간을 줄인다.
+    private const float SwapTime = 0.36f * 3f / ShuffleSwaps;
     private Ghost _swapP;
     private Ghost _swapQ;
     private float _swapPx;
@@ -514,7 +518,7 @@ public sealed class PrisonRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVi
 
         if (phase == Phase.Shuffle)
         {
-            float t = RuleMath.Clamp01(_age / 0.36f);
+            float t = RuleMath.Clamp01(_age / SwapTime);
             float bow = 27f * (float)Math.Sin(Math.PI * t);
             _swapP.X = _swapPx + (_swapQx - _swapPx) * t;
             _swapP.Y = _swapPy + (_swapQy - _swapPy) * t - bow;
@@ -523,7 +527,7 @@ public sealed class PrisonRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVi
             if (t >= 1f)
             {
                 _age = 0f;
-                if (++_swaps == 3) _phase = Phase.Choose;
+                if (++_swaps == ShuffleSwaps) _phase = Phase.Choose;
                 else
                 {
                     StartSwap(false);
@@ -1143,7 +1147,7 @@ public sealed class PrisonRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVi
         // 섞을 때 두 유령이 지나간 길에 빛 잔상
         if (_phase == Phase.Shuffle && _swapP != null)
         {
-            float t = _age / 0.36f;
+            float t = _age / SwapTime;
             for (int k = 1; k <= 4; k++)
             {
                 float lag = t - k * 0.09f;

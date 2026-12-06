@@ -1,0 +1,5 @@
+newmtl anvil
+Kd 1.000 1.000 1.000
+map_Kd anvil_c.png
+bump anvil_n.png
+

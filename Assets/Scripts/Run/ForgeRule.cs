@@ -38,7 +38,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
     private static readonly string[] Names = { "펄펄 대장간", "함께 담금질", "공명 세 박자" };
     private static readonly string[] Verbs =
     {
-        "칼날을 달구고 두드린 뒤 담금질하면 한 자루가 완성돼요.\n2P는 화로 앞 민트색 자리에서 ENTER를 꾹 눌러 칼날을 달궈요.\n게이지가 금빛 칸에 들어오면 손을 떼요.\n1P는 칼날 끝 주황색 자리에 서 있다가, 칼날이 금빛이 되면 SPACE로 내리쳐요.\n반대쪽 끝도 같은 방법으로 한 번 더 두드려요.\n마지막으로 2P가 물통 자리에서 ENTER를 누르면 담금질 끝!",
+        "칼날을 달구고 두드린 뒤 담금질하면 한 자루가 완성돼요.\n2P는 화로 앞 민트색 자리에서 ENTER를 꾹 눌러 칼날을 달궈요.\n게이지가 금빛 칸에 들어오면 손을 떼요.\n손을 떼면 게이지가 조금씩 내려가요.\n1P는 칼날 끝 주황색 자리에 서 있다가, 칼날이 금빛이 되면 SPACE로 내리쳐요.\n반대쪽 끝도 같은 방법으로 한 번 더 두드려요.\n마지막으로 2P가 물통 자리에서 ENTER를 누르면 담금질 끝!",
         "1P는 왼쪽 자리에서 SPACE를 꾹 눌러 쇠를 붙잡아요.\n압력 게이지가 가득 차면 2P가 오른쪽 자리에서 제한 시간 안에 ENTER로 담가요.\n1P가 손을 떼면 처음부터 다시 해야 해요.",
         "왼쪽 끝 → 가운데 → 오른쪽 끝 순서로 새겨요.\n양 끝은 1P가 SPACE로, 가운데는 2P가 ENTER로 쳐요.\n박자를 놓치면 처음부터 다시 해요."
     };
@@ -83,6 +83,8 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
     private int _firstSide;
     private int _beats;
     private float _heat;
+    // 화로 입력을 끊었을 때 식는 빠르기: 게이지 1초에 2칸(12칸 중). 이전에는 금빛 칸 아래에서만 0.13
+    private const float CoolRate = 2f / GaugeCells;
     private float _settle;
     private float _pressure;
     private float _windowLeft;
@@ -362,6 +364,8 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             }
             else if (InBand())
             {
+                // 손을 떼면 금빛 칸 안에서도 식는다(개발 담당 지시 2026-12-07). 칸을 벗어나기 전에 1P가 받아야 한다.
+                if (!_measured) _heat = Math.Max(0f, _heat - deltaTime * CoolRate);
                 _settle += deltaTime;
                 if (_settle >= 0.17f && near0 && (!_hitching || _prepared))
                 {
@@ -372,7 +376,7 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             else
             {
                 _settle = 0f;
-                if (!_measured) _heat = Math.Max(0f, _heat - deltaTime * 0.13f);
+                if (!_measured) _heat = Math.Max(0f, _heat - deltaTime * CoolRate);
             }
             return;
         }

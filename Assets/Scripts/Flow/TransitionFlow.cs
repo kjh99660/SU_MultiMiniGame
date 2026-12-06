@@ -21,8 +21,14 @@ public sealed class TransitionFlow
     public float HoldDuration = 0.15f;
     public float OpenDuration = 0.35f;
 
+    // 결계 전경 소개(개발 담당 지시 2026-12-07): 가려진 동안 검은 화면 → 결계 전경이 밝아짐 → 마녀가 둘러보다 광산을 가리킴
+    // → 광산으로 다가가며 어두워짐 → 게임. 시간과 모형은 WitchOverview에 있다.
+    // 다음 Play에서 가려진 동안 결계 전경을 보여 줄지
+    public bool ShowOverview;
+
     private float _cover;
     private float _holdTime;
+    private bool _overviewPlaying;
 
     public bool IsPlaying => Phase != TransitionPhase.Idle;
 
@@ -37,7 +43,44 @@ public sealed class TransitionFlow
     public void Play()
     {
         _holdTime = 0f;
+        _overviewPlaying = false;
         Phase = TransitionPhase.Closing;
+    }
+
+    private static float Ease(float t)
+    {
+        t = t < 0f ? 0f : t > 1f ? 1f : t;
+        return t * t * (3f - 2f * t);
+    }
+
+    // 결계 전경을 재생 중이면 가려진 뒤 흐른 시간, 아니면 -1
+    public float OverviewTime => _overviewPlaying && Phase == TransitionPhase.Covered ? _holdTime : -1f;
+
+    // 가려진 동안 결계 전경 위의 검은 화면을 연다·닫는다. 끝나면 false.
+    private bool TickOverview()
+    {
+        float t = _holdTime;
+        if (t < WitchOverview.IntroIn)
+        {
+            Screen.SetCover(1f - Ease(t / WitchOverview.IntroIn));
+            return true;
+        }
+
+        t -= WitchOverview.IntroIn + WitchOverview.IntroLook;
+        if (t < 0f)
+        {
+            Screen.SetCover(0f);
+            return true;
+        }
+
+        if (t < WitchOverview.IntroZoom)
+        {
+            Screen.SetCover(Ease((t / WitchOverview.IntroZoom - 0.3f) / 0.7f));
+            return true;
+        }
+
+        Screen.SetCover(1f);
+        return false;
     }
 
     public void Tick(float deltaTime, GameFlowSystem flow)
@@ -51,11 +94,22 @@ public sealed class TransitionFlow
 
                 Phase = TransitionPhase.Covered;
                 _holdTime = 0f;
+                _overviewPlaying = ShowOverview;
+                ShowOverview = false;
                 flow.Enqueue(new TransitionCoveredEvent());
                 return;
 
             case TransitionPhase.Covered:
                 _holdTime += deltaTime;
+                if (_overviewPlaying)
+                {
+                    if (TickOverview()) return;
+                    _overviewPlaying = false;
+                    _cover = 1f;
+                    Phase = TransitionPhase.Opening;
+                    return;
+                }
+
                 if (_holdTime >= HoldDuration) Phase = TransitionPhase.Opening;
                 return;
 
@@ -74,7 +128,10 @@ public sealed class TransitionFlow
     {
         Phase = TransitionPhase.Idle;
         _cover = 0f;
+        _overviewPlaying = false;
+        ShowOverview = false;
         Screen?.SetCover(0f);
+        Screen?.SetFog(0f, 0f);
     }
 
     public void Shutdown()

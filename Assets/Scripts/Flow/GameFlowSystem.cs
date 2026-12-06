@@ -30,6 +30,10 @@ public sealed class GameFlowSystem
     public GameMode Mode;
     public RunFlow Run;
     public WitchHouse Witch;
+    // 결계 전경(진입 연출과 회전 때 안개 속에 보이는 모형)
+    public readonly WitchOverview Overview = new WitchOverview();
+    private bool _overviewShown;
+    private static readonly List<RuleVisual> NoVisuals = new List<RuleVisual>();
     public ArcadeFlow Arcade;
     public TransitionFlow Transition;
     public SequenceFlow Sequence;
@@ -162,6 +166,9 @@ public sealed class GameFlowSystem
         }
 
         ProcessEvents();
+        bool fog = Phase == GamePhase.Playing && Mode == GameMode.Campaign && Run.IsBoss;
+        Transition.Screen?.SetFog(fog ? Witch.FogCover : 0f, _clock);
+        UpdateOverview();
         PlaceActors();
         PlaySounds();
         PlayCues();
@@ -332,6 +339,46 @@ public sealed class GameFlowSystem
             _visuals.Add(new RuleVisual { Model = "boss_seal", Position = new WorldPosition(0f, 0f, 0f), Scale = 1f, Yaw = _clock * 20f % 360f });
     }
 
+    // 결계 전경: 진입 연출(TransitionFlow가 가린 동안)과 결계 회전 중(안개 속)에 카메라를 모형으로 돌린다.
+    private void UpdateOverview()
+    {
+        Overview.Hide();
+        if (Mode == GameMode.Campaign && Run.IsBoss)
+        {
+            float intro = Phase == GamePhase.Transitioning ? Transition.OverviewTime : -1f;
+            float turn = Phase == GamePhase.Playing ? Witch.OverviewTime : -1f;
+            if (intro >= 0f) Overview.ForIntro(intro);
+            else if (turn >= 0f) Overview.ForTurn(turn, Witch.TurnFrom, Witch.TurnTo);
+        }
+
+        CameraSystemOverview();
+    }
+
+    private void CameraSystemOverview()
+    {
+        GameCameraSystem camera = Main.Instance.Camera;
+        if (Overview.Visible)
+        {
+            Overview.GetCamera(out WorldPosition target, out float distance);
+            camera.ShowFree(target, WitchOverview.CameraPitch, distance, WitchOverview.CameraFov);
+            Stages.ShowVisuals(WitchOverview.Slot, WitchOverview.Origin, Overview.GetVisuals(Run, _clock));
+            _overviewShown = true;
+            return;
+        }
+
+        if (!_overviewShown) return;
+
+        // 전경이 끝나면 정면 구역으로 카메라를 되돌린다(회전 끝의 구역 이동 이벤트와 같은 자리).
+        _overviewShown = false;
+        Stages.ShowVisuals(WitchOverview.Slot, WitchOverview.Origin, NoVisuals);
+        int sector = Witch.IsActive ? Witch.Sector : 0;
+        if (sector < Run.SlotCount)
+        {
+            StageInfo stage = Run.GetStage(sector);
+            camera.ShowSingle(stage.View, stage.Origin);
+        }
+    }
+
     private void ProcessEvents()
     {
         _isProcessing = true;
@@ -376,6 +423,8 @@ public sealed class GameFlowSystem
         Main.Instance.Units.DespawnAll();
         Stages.DespawnAll();
         Run.Clear();
+        Overview.Hide();
+        _overviewShown = false;
 
         if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning || Phase == GamePhase.Sequence) Phase = GamePhase.Ready;
     }

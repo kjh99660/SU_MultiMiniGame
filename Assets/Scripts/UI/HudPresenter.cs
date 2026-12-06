@@ -31,6 +31,8 @@ public sealed class HudPresenter : IPresenter
         if (flow == null || !flow.IsInitialized || flow.Run.SlotCount == 0) return model;
         // 연출과 컷씬 중에는 단계가 이미 넘어가 있어 숨긴다(그동안은 큰 글자와 말풍선만 보인다).
         if (flow.Phase != GamePhase.Playing) return model;
+        // 결계 전경을 보는 동안은 전경 화면(OverviewView)이 대신한다.
+        if (flow.Overview.Visible) return model;
 
         model.Visible = true;
         RunFlow run = flow.Run;

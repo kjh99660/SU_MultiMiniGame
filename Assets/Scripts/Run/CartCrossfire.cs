@@ -4,7 +4,8 @@ using System.Collections.Generic;
 // 미친 폭주 광차 결전 구간의 1인칭 조준. 프로토타입 HTML의 HellCartCrossfire를 옮겼다.
 // 좌표는 프로토타입의 화면 비율 좌표다. x는 0(왼쪽) ~ 1(오른쪽), y는 0(위) ~ 1(아래).
 // 판정에는 높이(y)를 쓰지 않는다(2026-12-05 결정). 좌우(x)와 앞 거리로만 판정한다.
-// 1P 베기: 화면 폭 전체(BandLeft ~ BandRight)에서 사거리 안의 가장 가까운 표적을 SPACE로 벤다. 고블린과 방패가 벗겨진 해골을 맡는다.
+// 1P 베기: 2P처럼 조준선을 A/D로 좌우로 옮기고, 조준선 폭(한 칸) 안 · 근거리(SlashRange) 안의 가장 가까운 표적을 SPACE로 벤다(개발 담당 지시 2026-12-07, 이전에는 화면 폭 전체).
+//   고블린과 방패가 벗겨진 해골을 맡는다. 원거리 표적은 벨 수 없다.
 // 2P 사격: 조준점을 좌우로만 움직이고, 조준점이 표적 급소 너비 안이면 ENTER로 맞힌다. 유령, 날아오는 화살, 해골 방패를 맡는다.
 // 표적의 y 움직임은 원본대로 계산하지만 판정과 표시에는 쓰지 않는다.
 // 마지막 해골 수문장을 쓰러뜨리기 전까지 광차는 수문장 앞에서 더 나아가지 못한다.
@@ -14,11 +15,12 @@ public sealed class CartCrossfire
     public const float End = 432f;
     public const float Finish = 477f;
 
-    private const float StripLeft = 0.04f;
-    private const float StripRight = 0.96f;
     private const float StripMinY = 0.53f;
     private const float StripMaxY = 0.86f;
-    private const float StripHalfHeight = 0.064f;
+    // 조준선이 좌우로 움직이는 빠르기(화면 폭 비율/초). 1P·2P 같다.
+    private const float AimSpeed = 0.68f;
+    // 1P 베기 폭의 기준(고블린 급소 반지름)
+    private const float SlashBaseRadius = 0.075f;
     private const float CartSpeed = 2.4f;
     private const float CartContact = 0.96f;
     private const float WarningRange = 44f;
@@ -94,6 +96,7 @@ public sealed class CartCrossfire
     public sealed class Strike
     {
         public float Age;
+        public float X;
         public float Y;
         public Target Target;
         public bool Resolved;
@@ -117,9 +120,8 @@ public sealed class CartCrossfire
     private readonly List<Strike> _strikes = new List<Strike>();
     private readonly List<Shot> _shots = new List<Shot>();
     private readonly float _slashRange;
-    private readonly float _bandLeft;
-    private readonly float _bandRight;
-    private readonly float _bandHalfHeight;
+    // 1P 베기 폭 배율(급소 반지름에 곱함)
+    private readonly float _slashWidth;
     private readonly float _wandRange;
     private readonly float _spread;
     private readonly float _velocity;
@@ -160,13 +162,11 @@ public sealed class CartCrossfire
     public readonly List<Crash> Crashes = new List<Crash>();
     // 2P가 쏜 마법탄. 출발점은 화면 (0.68, 0.89)
     public IReadOnlyList<Shot> Shots => _shots;
-    // 판정 범위(히트박스). 1P: 화면 가로 BandLeft~BandRight, 조준선 높이 ± BandHalfHeight, 앞 SlashRange까지
+    // 판정 범위(히트박스). 1P: 조준선 ± SlashHalfWidth, 앞 SlashRange까지
     // 2P: 조준점에서 표적 급소 타원(대략 가로 TypicalRadiusX, 세로 TypicalRadiusY × Spread), 앞 WandRange까지
     public float SlashRange => _slashRange;
     public float WandRange => _wandRange;
-    public float BandLeft => _bandLeft;
-    public float BandRight => _bandRight;
-    public float BandHalfHeight => _bandHalfHeight;
+    public float SlashHalfWidth => SlashBaseRadius * _slashWidth;
     public float Spread => _spread;
     public const float TypicalRadiusX = 0.081f * 1.15f;
     public const float TypicalRadiusY = 0.103f * 1.15f;
@@ -179,9 +179,8 @@ public sealed class CartCrossfire
     public CartCrossfire(Random random, float meleeRange, string blade, string wand)
     {
         _slashRange = meleeRange + 2.5f;
-        _bandLeft = blade == "shield" ? 0.025f : blade == "barrel" ? 0.064f : StripLeft;
-        _bandRight = blade == "shield" ? 0.975f : blade == "barrel" ? 0.936f : StripRight;
-        _bandHalfHeight = blade == "shield" ? 0.079f : blade == "barrel" ? 0.053f : StripHalfHeight;
+        // 방패는 넓게, 술통은 좁게 벤다(원래 띠 폭 차이를 옮김).
+        _slashWidth = blade == "shield" ? 1.5f : blade == "barrel" ? 1.0f : 1.25f;
         _wandRange = wand == "torch" ? 15f : wand == "bucket" ? 24f : 25f;
         _spread = wand == "torch" ? 1.48f : wand == "bucket" ? 1.53f : 1f;
         _velocity = wand == "torch" ? 82f : wand == "bucket" ? 51f : 65f;
@@ -374,10 +373,10 @@ public sealed class CartCrossfire
         return Math.Abs(x - target.WeakX) / target.WeakRadiusX;
     }
 
-    // 1P: 띠(화면 폭) 안이면 앞 거리에 비례한 값(가까울수록 작다, 1 미만), 밖이면 무한대
-    private float SlashMetric(Target target)
+    // 1P: 조준선 폭 안이면 앞 거리에 비례한 값(가까울수록 작다, 1 미만), 밖이면 무한대
+    private float SlashMetric(float x, Target target)
     {
-        if (target.WeakX < _bandLeft || target.WeakX > _bandRight) return float.PositiveInfinity;
+        if (Math.Abs(x - target.WeakX) > target.WeakRadiusX * _slashWidth) return float.PositiveInfinity;
 
         return Math.Max(0f, target.Ahead) / (_slashRange + 4f);
     }
@@ -392,7 +391,7 @@ public sealed class CartCrossfire
             if (!target.IsActive || target.Role != player) continue;
             if (armedOnly && (!target.Armed || target.Pending > 0)) continue;
 
-            float score = player == 1 ? Metric(x, target) : SlashMetric(target);
+            float score = player == 1 ? Metric(x, target) : SlashMetric(x, target);
             if (score >= best || score > 1f) continue;
 
             nearest = target;
@@ -436,7 +435,7 @@ public sealed class CartCrossfire
             strike.Resolved = true;
             Target target = strike.Target;
             if (target != null) target.Pending--;
-            if (target != null && target.IsActive && target.Role == 0 && target.Vulnerable && SlashMetric(target) <= 1f) Impact(target);
+            if (target != null && target.IsActive && target.Role == 0 && target.Vulnerable && SlashMetric(strike.X, target) <= 1f) Impact(target);
         }
 
         for (int i = 0; i < _shots.Count; i++)
@@ -466,7 +465,7 @@ public sealed class CartCrossfire
 
         if (player == 0)
         {
-            _strikes.Add(new Strike { Y = reticle.Y, Target = target });
+            _strikes.Add(new Strike { X = reticle.X, Y = reticle.Y, Target = target });
             Sounds.Add(SoundId.CartSwing);
             return;
         }
@@ -529,8 +528,8 @@ public sealed class CartCrossfire
             PlayerInput input = inputs[player];
             _cooldown[player] = Math.Max(0f, _cooldown[player] - deltaTime);
 
-            // 2P만 좌우로 조준한다. 높이 조준은 없다.
-            if (player == 1) reticle.X = RuleMath.Clamp(reticle.X + RuleMath.Clamp(input.X, -1f, 1f) * deltaTime * 0.68f, 0.045f, 0.955f);
+            // 1P(A/D)·2P(←→) 모두 좌우로 조준한다. 높이 조준은 없다.
+            reticle.X = RuleMath.Clamp(reticle.X + RuleMath.Clamp(input.X, -1f, 1f) * deltaTime * AimSpeed, 0.045f, 0.955f);
 
             if (input.Action) Shoot(player, speed);
 

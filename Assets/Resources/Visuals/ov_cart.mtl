@@ -1,0 +1,9 @@
+newmtl cart_wood
+Kd 0.659 0.459 0.361
+
+newmtl cart_iron
+Kd 0.216 0.173 0.255
+
+newmtl cart_gold
+Kd 0.941 0.718 0.467
+

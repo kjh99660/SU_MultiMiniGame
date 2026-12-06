@@ -73,6 +73,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | --- | --- | --- |
 | `RunFlow` | `Flow/RunFlow.cs` | 캠페인 단계(`StageIndex`), 칸별 규칙과 맵 정보, 방 남은 시간, 방별 패배 횟수 |
 | `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 회전 결계(보스). 구역 회전, 예고, 저주, 제한시간 |
+| `WitchOverview` | `Flow/WitchOverview.cs` | 결계 전경 모형(진입 연출, 회전 중 마녀가 다음 구역을 가리킴). 그리기 칸 3, 카메라 위치, 이름표 화면 좌표 |
 | `TransitionFlow` | `Flow/TransitionFlow.cs` | 화면을 가리는 컷씬. `GameTransitionHelper`(검은 화면 페이드)를 소유 |
 | `SequenceFlow` | `Flow/SequenceFlow.cs` | 방 사이 연출(강화, 패배 변신, 패배 장면, 승리)의 시간 |
 | `ArcadeFlow` | `Flow/ArcadeFlow.cs` | 아케이드 원정. 경로, 체력, 금화, 점수, 상점, 길목 이벤트, 소모품과 유물, 최종전 |

@@ -25,11 +25,21 @@ public enum WitchTalkKind
 // - 구역마다 2회, 총 6회를 완료하면 승리. 시간이 다 되면 패배.
 // - 한 구역에 오래 머물거나(11.5초, 대장간 17초) 완료가 나오면 마녀가 예고 후 아직 덜 깬 옆 구역으로 결계를 돌린다.
 // - 마녀는 최대 3번 저주를 걸어 한 플레이어를 그 구역의 프랍으로 바꾼다(강화 유지).
+// - 결계가 돌 때는 안개 속에 결계 전경이 보이고 마녀가 다음 구역을 가리킨다(FogCover, OverviewTime → GameFlowSystem의 WitchOverview).
 // 구역 규칙은 RunFlow의 칸 0~2에 있다. 상태가 바뀌면 이벤트로 알리고, 처리는 FlowEventHandler가 한다.
 public sealed class WitchHouse
 {
     public const float Duration = 90f;
-    private const float TurnDuration = 1.34f;
+    // 결계 회전(개발 담당 지시 2026-12-07): 안개가 덮임 → 안개 속에 결계 전경 → 마녀가 다음 구역으로 몸을 돌려 가리킴 → 안개가 다시 덮임 → 새 구역
+    // 회전 중에는 남은 시간이 흐르지 않는다(TickActive를 거치지 않음).
+    public const float TurnDuration = 2.75f;
+    public const float TurnOverviewStart = 0.55f;
+    public const float TurnRotateStart = 1.0f;
+    public const float TurnRotateEnd = 2.0f;
+    public const float TurnFogBack = 2.2f;
+    public const float TurnFogFull = 2.6f;
+    // 전경을 보는 동안 남는 옅은 안개
+    private const float TurnFogThin = 0.22f;
     private const float FinaleDuration = 1.45f;
     private const float CountDuration = 3f;
     private const float CloseDuration = 0.9f;
@@ -38,6 +48,8 @@ public sealed class WitchHouse
     private const float MinVisit = 20f;
     private const float CurseWarning = 1.76f;
     private const float CommandDuration = 1.22f;
+    // 새 구역 카운트다운 처음에 안개가 걷히는 시간
+    private const float FogClear = 0.85f;
     // HellDemoTransform3D.timeline
     private const float SpellStart = 0.72f;
     private const float SpellCast = 1.04f;
@@ -47,6 +59,7 @@ public sealed class WitchHouse
 
     public WitchPhase Phase = WitchPhase.Idle;
     public float TimeLeft;
+    private float _fogClearTime = FogClear;
     // 정면 구역(= RunFlow 칸 번호)
     public int Sector;
 
@@ -106,6 +119,7 @@ public sealed class WitchHouse
         Sector = 0;
         _elapsed = 0f;
         _countdownLeft = CountDuration;
+        _fogClearTime = FogClear;
         _visitTime = 0f;
         _visitUnits = 0;
         for (int i = 0; i < _visits.Length; i++) _visits[i] = i == 0 ? 1 : 0;
@@ -142,6 +156,41 @@ public sealed class WitchHouse
 
     // 마녀가 말하거나 저주를 거는 중(마녀 모델 손짓)
     public bool Casting => _hasTalk || _spellActive;
+
+    // 결계 안개 덮임 정도(0 = 없음, 1 = 다 덮임)
+    public float FogCover
+    {
+        get
+        {
+            if (!IsActive) return 0f;
+            if (Phase == WitchPhase.Turn) return TurnFog(_turnProgress * TurnDuration);
+            if (Phase == WitchPhase.Countdown && _fogClearTime < FogClear) return 1f - _fogClearTime / FogClear;
+            return 0f;
+        }
+    }
+
+    private static float TurnFog(float t)
+    {
+        if (t < TurnOverviewStart) return t / TurnOverviewStart;
+        if (t < TurnOverviewStart + 0.35f) return 1f - (1f - TurnFogThin) * (t - TurnOverviewStart) / 0.35f;
+        if (t < TurnFogBack) return TurnFogThin;
+        if (t < TurnFogFull) return TurnFogThin + (1f - TurnFogThin) * (t - TurnFogBack) / (TurnFogFull - TurnFogBack);
+        return 1f;
+    }
+
+    // 결계 전경을 보여 줄 회전 시각(초). 전경을 보여 주지 않을 때는 -1
+    public float OverviewTime
+    {
+        get
+        {
+            if (Phase != WitchPhase.Turn) return -1f;
+            float t = _turnProgress * TurnDuration;
+            return t >= TurnOverviewStart ? t : -1f;
+        }
+    }
+
+    public int TurnFrom => _turnFrom;
+    public int TurnTo => _turnTo;
 
     // 다음 회전까지 남은 시간(HUD 막대). 돌 곳이 없거나 진행 중이 아니면 -1
     public float NextTurnIn(RunFlow run)
@@ -213,10 +262,12 @@ public sealed class WitchHouse
                 _visits[Sector]++;
                 Phase = WitchPhase.Countdown;
                 _countdownLeft = CountDuration;
+                _fogClearTime = 0f;
                 flow.Enqueue(new WitchSectorEnteredEvent { Sector = Sector });
                 return;
 
             case WitchPhase.Countdown:
+                _fogClearTime = Math.Min(FogClear, _fogClearTime + deltaTime);
                 _countdownLeft = Math.Max(0f, _countdownLeft - Math.Min(deltaTime, 0.5f));
                 int count = (int)Math.Ceiling(_countdownLeft);
                 if (count > 0 && count != _countShown)

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 // 미친 폭주 광차 규칙. 프로토타입 HTML의 HellRunawayCart(makeSimulation)를 옮겼다.
 // 두 사람이 같은 광차를 탄다. 1P W/S 속도, SPACE 도약(틈 앞)과 베기(고블린, 해골 방패). 2P ←→ 선로 전환, ENTER 마법(유령, 해골)
 // 방: 광차에 올라탄 뒤 선로 → 습격 → 결전(1인칭 조준, CartCrossfire) → 짧은 제동 구간에서 광차가 스스로 감속해 정차선에 멈추면 성공(안내 없음). 체력 4, 86초
-// 결전 구간 조작: 1P W/S(또는 E/Q) 속도, SPACE 베기(사거리 안). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
+// 결전 구간 조작: 1P W/S(또는 E/Q) 속도, A/D 조준(한 칸 폭), SPACE 베기(근거리만). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
 // 결계 구역(trial): 짧은 코스를 2번 통과. 전 선로 틈을 도약으로 넘어야 1회로 친다. 체력 3, 체력이 다 되면 코스를 다시 시작. 1인칭 조준 없음
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 자리 표시로 그린다.
 public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues
@@ -301,7 +301,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     // 소개 문구는 한 문장마다 줄을 바꾼다(소개 카드와 ESC 규칙 화면).
     public string Verb => _trial ? TrialVerbs[_mode] : "두 사람이 한 광차를 타고 끝까지 달려요.\n2P는 ←→로 선로를 바꿔 바위를 피하고, 1P는 끊어진 선로 앞에서 SPACE로 뛰어넘어요.\n고블린은 1P가 칼로, 유령은 2P가 마법으로 물리쳐요.\n마지막 결전에서는 해골 수문장을 함께 쓰러뜨려야 해요.\n수문장을 쓰러뜨리면 광차가 알아서 멈춰요.";
-    public string Sword => _trial ? "1P   W·S 속도  ·  SPACE 베기·도약" : "1P   W·S 속도  ·  SPACE 베기·도약   (결전: 사거리 안의 적에게 SPACE)";
+    public string Sword => _trial ? "1P   W·S 속도  ·  SPACE 베기·도약" : "1P   W·S 속도  ·  SPACE 베기·도약   (결전: A·D 조준, 가까이 온 적에게 SPACE)";
     public string Wand => _trial ? "2P   ←→ 선로 바꾸기  ·  ENTER 마법" : "2P   ←→ 선로 바꾸기  ·  ENTER 마법   (결전: ←→ 조준, I·K 선로 바꾸기)";
 
     // 프로토타입: 결과가 나오면 바퀴 소리를 끈다.
@@ -331,7 +331,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
             if (Cockpit)
             {
-                string aim1 = _crossfire.Aim[0].Ready ? "1P 지금 SPACE 베기!" : "1P W/S 속도 · 사거리에 들어오면 SPACE";
+                string aim1 = _crossfire.Aim[0].Ready ? "1P 지금 SPACE 베기!" : "1P A/D 조준 · 가까이 오면 SPACE";
                 string aim2 = _crossfire.Aim[1].Ready ? "2P 지금 ENTER 사격!" : "2P ←→ 조준 · I/K 선로";
                 string goal = _crossfire.GoalCleared ? "수문장 격파" : "격파 " + _crossfire.DefeatedCount + "/" + _crossfire.Targets.Count;
                 return aim1 + " · " + aim2 + " · " + goal + hp;
@@ -1116,7 +1116,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         if (!_boarded[index]) return new WorldPosition(_ax[index], 0f, CartZ + _az[index]);
 
         float lunge = index == 0 ? Lunge() : 0f;
-        return new WorldPosition(LaneX(_lane) + Shake + SeatX(index), Lift + CartFloor, CartZ + SeatZ + lunge);
+        // 결전에서 1P는 조준선 쪽으로 광차 안에서 몸을 옮긴다.
+        float lean = index == 0 && Cockpit ? RuleMath.Clamp((_crossfire.Aim[0].X - 0.5f) * 1.2f, -0.5f, 0.5f) : 0f;
+        return new WorldPosition(LaneX(_lane) + Shake + SeatX(index) + lean, Lift + CartFloor, CartZ + SeatZ + lunge);
     }
 
     public void GetMarkers(List<RuleMarker> markers)
@@ -1502,7 +1504,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             CartCrossfire.Strike strike = strikes[i];
             if (strike.Age >= SlashTime) continue;
 
-            AddSlash(visuals, Chest(0), AimWorld(0.5f, _crossfire.SlashRange * 0.7f, 0.9f), strike.Age / SlashTime);
+            AddSlash(visuals, Chest(0), AimWorld(strike.X, _crossfire.SlashRange * 0.7f, 0.9f), strike.Age / SlashTime);
         }
 
         // 2P 마법탄: 출발점(화면 0.68, 0.89, 광차 앞)에서 조준점까지. 깊이는 표적 거리(없으면 사거리)
@@ -1682,7 +1684,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     // 판정에 쓰는 실제 범위(바닥 평면: 좌우 × 앞 거리).
     // 일반 주행: 공격하는 순간 보인다. 1P 베기는 지금 선로 ±_laneHit, 앞 MeleeNear ~ MeleeFar. 2P 마법은 쏜 선로 ± 허용폭, 앞 _reach까지(겨눈 대상에 날아간다)
-    // 1인칭: 늘 보인다. 1P는 화면 폭 전체 × 앞 SlashRange, 2P는 조준점 ± 급소 너비 × 앞 WandRange
+    // 1인칭: 늘 보인다. 1P는 조준선 ± 베기 폭 × 앞 SlashRange, 2P는 조준점 ± 급소 너비 × 앞 WandRange
     public void GetHitboxes(List<RuleHitbox> hitboxes)
     {
         if (_phase == Phase.Boarding || _phase == Phase.Resolving || _phase == Phase.Won || _phase == Phase.Lost) return;
@@ -1692,7 +1694,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             bool striking = false;
             IReadOnlyList<CartCrossfire.Strike> strikes = _crossfire.Strikes;
             for (int i = 0; i < strikes.Count; i++) striking |= strikes[i].Age < HitboxShowTime;
-            hitboxes.Add(Rect((_crossfire.BandLeft - 0.5f) * AimWidth, (_crossfire.BandRight - 0.5f) * AimWidth, AimZ(0f), AimZ(_crossfire.SlashRange), 0, _crossfire.Aim[0].Ready || striking));
+            float sx = (_crossfire.Aim[0].X - 0.5f) * AimWidth;
+            float sr = _crossfire.SlashHalfWidth * AimWidth;
+            hitboxes.Add(Rect(sx - sr, sx + sr, AimZ(0f), AimZ(_crossfire.SlashRange), 0, _crossfire.Aim[0].Ready || striking));
 
             CartCrossfire.Reticle wand = _crossfire.Aim[1];
             float wx = (wand.X - 0.5f) * AimWidth;

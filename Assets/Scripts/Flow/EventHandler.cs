@@ -102,7 +102,6 @@ public sealed class FlowEventHandler
 
         StageInfo front = Run.GetStage(0);
         Main.Instance.Camera.ShowSingle(front.View, front.Origin);
-        ShowBrief("마녀의 회전 결계 · " + WitchHouse.Duration.ToString("0") + "초 안에 구역마다 " + RunFlow.BossNeeded + "번 · 정면 구역", Run.GetRule(0), 3.2f);
         _flow.Stages.Log("마녀의 회전 결계: " + WitchHouse.Duration + "초 안에 구역마다 " + RunFlow.BossNeeded + "번씩 성공하기");
     }
 
@@ -129,6 +128,8 @@ public sealed class FlowEventHandler
         Run.ActiveSlot = 0;
         if (Run.IsBoss)
         {
+            // 결계 전경 연출이 끝난 뒤에 첫 구역 설명을 띄운다.
+            ShowBrief("마녀의 회전 결계 · " + WitchHouse.Duration.ToString("0") + "초 안에 구역마다 " + RunFlow.BossNeeded + "번 · 정면 구역", Run.GetRule(0), 3.2f);
             _flow.Witch.Begin();
             Main.Instance.Audio.Play(SoundId.Boss);
             return;
@@ -329,7 +330,14 @@ public sealed class FlowEventHandler
         _flow.Sequence.Stop();
         Run.ActiveSlot = -1;
         _flow.Phase = GamePhase.Transitioning;
+        if (_flow.Mode == GameMode.Campaign && Run.IsBoss) PrepareBossMap();
         _flow.Transition.Play();
+    }
+
+    // 마녀의 회전 결계에 들어갈 때는 가려진 동안 결계 전경을 보여 준다(WitchOverview).
+    private void PrepareBossMap()
+    {
+        _flow.Transition.ShowOverview = true;
     }
 
     // 처리 중에는 이벤트를 발행할 수 없으므로 RunStartRequested 처리와 같은 일을 직접 한다.

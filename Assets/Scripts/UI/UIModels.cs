@@ -71,3 +71,22 @@ public struct PauseModel
     public string Rules;
     public string Footer;
 }
+
+// 결계 전경 화면(진입 연출, 결계 회전). 이름표 자리는 화면 비율 좌표(왼쪽 아래 0, 오른쪽 위 1)
+public struct OverviewModel
+{
+    public bool Visible;
+    public float Alpha;
+    public string Title;
+    public string Subtitle;
+    public string Time;
+    public string Gems;
+    // 구역(광산, 대장간, 지하 감옥)별 이름표. 배열은 Presenter가 재사용한다.
+    public float[] PlateX;
+    public float[] PlateY;
+    public string[] PlateText;
+    public string[] PlateIcon;
+    // 마녀가 가리키는 구역
+    public bool[] PlateLit;
+    public bool[] PlateDone;
+}

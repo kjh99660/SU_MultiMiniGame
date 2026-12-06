@@ -95,6 +95,20 @@ public sealed class GameCameraHelper
         camera.rect = new Rect(viewportX, 0f, viewportWidth, 1f);
     }
 
+    public void ApplyFree(WorldPosition target, float pitch, float distance, float fieldOfView)
+    {
+        Camera camera = _cameras[0];
+        if (camera == null) return;
+
+        Vector3 look = new Vector3(target.X, target.Y, target.Z);
+        Quaternion rotation = Quaternion.Euler(pitch, 0f, 0f);
+        camera.transform.SetPositionAndRotation(look - rotation * Vector3.forward * distance, rotation);
+        _bases[0] = camera.transform.position;
+        camera.orthographic = false;
+        camera.fieldOfView = fieldOfView;
+        camera.rect = new Rect(0f, 0f, 1f, 1f);
+    }
+
     public void SetBackground(int slot, CameraBackground background)
     {
         if (slot < 0 || slot >= MaxSlots || _cameras[slot] == null) return;

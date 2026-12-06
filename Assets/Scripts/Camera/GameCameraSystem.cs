@@ -97,6 +97,18 @@ public sealed class GameCameraSystem
         ApplyAll();
     }
 
+    // 자유 시점 원근 카메라(결계 전경). target을 pitch만큼 내려다보며 distance만큼 떨어진다. 매 프레임 불러도 된다.
+    public void ShowFree(WorldPosition target, float pitch, float distance, float fieldOfView)
+    {
+        if (!IsInitialized) return;
+
+        SlotCount = 1;
+        _highlight = -1;
+        Rig.SetActiveCount(1);
+        Rig.ApplyFree(target, pitch, distance, fieldOfView);
+        Rig.SetBackground(0, CameraBackground.Dim);
+    }
+
     public void UnbindScene()
     {
         if (!IsInitialized) return;
