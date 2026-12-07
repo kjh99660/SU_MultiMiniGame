@@ -38,6 +38,8 @@ public sealed class SequenceBoundEvent : IFlowEvent
 public sealed class SequenceFinishedEvent : IFlowEvent
 {
     public SequenceKind Kind;
+    // 패배 장면 뒤 선택: 0 결계 재도전, 1 처음부터 다시
+    public int Choice;
 }
 
 // 마녀의 회전 결계: 결계가 돌아 새 구역에 들어섰다.
@@ -75,4 +77,9 @@ public sealed class ArcadeRoomRequestedEvent : IFlowEvent
 public sealed class DebugMinigameResultEvent : IFlowEvent
 {
     public MinigameResult Result;
+}
+
+// 마녀의 회전 결계를 다 깼다: 「원래 모습으로!」 두 사람이 검과 지팡이로 돌아갈 시점(강화 유지)
+public sealed class WitchFinaleBoundEvent : IFlowEvent
+{
 }

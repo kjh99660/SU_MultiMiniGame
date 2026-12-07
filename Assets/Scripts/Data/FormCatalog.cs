@@ -39,18 +39,16 @@ public sealed class FormDefinition
     }
 }
 
-// 방 패배 때 바뀌는 플레이어와 후보 두 개. 패배 횟수에 따라 번갈아 고른다.
-public sealed class FailureSchedule
+// 방 패배 때 바뀌는 플레이어와 형태 한 쌍. 패배 횟수만큼 일정을 돌려 첫 번째로 바꿀 수 있는 것을 고른다(새 시안).
+public sealed class FailureStep
 {
     public readonly int Player;
-    public readonly string First;
-    public readonly string Second;
+    public readonly string Id;
 
-    public FailureSchedule(int player, string first, string second)
+    public FailureStep(int player, string id)
     {
         Player = player;
-        First = first;
-        Second = second;
+        Id = id;
     }
 }
 
@@ -96,12 +94,12 @@ public static class FormCatalog
         }
     };
 
-    // 방 번호 순서의 패배 변신 일정
-    public static readonly FailureSchedule[] Failures =
+    // 방 번호 순서의 패배 변신 일정(새 시안 2026-12-07)
+    public static readonly FailureStep[][] Failures =
     {
-        new FailureSchedule(0, "pickaxe", "rope"),
-        new FailureSchedule(1, "torch", "bucket"),
-        new FailureSchedule(0, "shield", "barrel")
+        new[] { new FailureStep(0, "pickaxe"), new FailureStep(0, "rope"), new FailureStep(1, "lantern"), new FailureStep(1, "crystal") },
+        new[] { new FailureStep(1, "torch"), new FailureStep(1, "bucket"), new FailureStep(0, "hammer") },
+        new[] { new FailureStep(0, "shield"), new FailureStep(0, "barrel"), new FailureStep(1, "key") }
     };
 
     // 마녀의 저주로 바뀔 수 없는 프랍
@@ -132,18 +130,57 @@ public static class FormCatalog
         return id == SwordId || id == WandId;
     }
 
-    // 방 패배 변신 결과. 이미 그 형태면 다른 후보로 바꾼다.
-    public static string PickFailureForm(int room, string currentId, int lossCount)
+    // 방 패배 변신 결과. 패배 횟수만큼 일정을 돌려 첫 번째로 바꿀 수 있는 것. 없으면 player -1
+    public static string PickFailureForm(int room, string[] currentIds, int lossCount, out int player)
     {
-        FailureSchedule schedule = Failures[room];
-        bool second = lossCount % 2 == 1;
-        string id = second ? schedule.Second : schedule.First;
-        if (currentId == id) id = second ? schedule.First : schedule.Second;
-        return id;
+        FailureStep[] schedule = Failures[room];
+        int start = lossCount % schedule.Length;
+        for (int k = 0; k < schedule.Length; k++)
+        {
+            FailureStep step = schedule[(start + k) % schedule.Length];
+            FormDefinition form = Get(step.Id);
+            if (form != null && CanCurseInto(form, step.Player, currentIds, room))
+            {
+                player = step.Player;
+                return step.Id;
+            }
+        }
+
+        player = -1;
+        return null;
     }
 
-    // 저주로 바뀔 수 있는 프랍: 그 방의 프랍 중 플레이어 소유이거나 공용이고, 아무도 쓰고 있지 않은 것
-    public static bool CanCurseInto(FormDefinition form, int player, string[] currentIds)
+    // 방 승리 변신(새 시안): 무작위 플레이어를 그 방의 프랍 중 하나로. 바꿀 것이 없으면 다른 플레이어. 강화는 유지
+    public static string PickRandomForm(int room, string[] currentIds, System.Random random, ref int player)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            FormDefinition[] props = RoomProps[room];
+            int count = 0;
+            for (int i = 0; i < props.Length; i++)
+            {
+                if (CanCurseInto(props[i], player, currentIds, room)) count++;
+            }
+
+            if (count > 0)
+            {
+                int pick = random.Next(count);
+                for (int i = 0; i < props.Length; i++)
+                {
+                    if (!CanCurseInto(props[i], player, currentIds, room)) continue;
+                    if (pick-- == 0) return props[i].Id;
+                }
+            }
+
+            player = 1 - player;
+        }
+
+        return null;
+    }
+
+    // 저주로 바뀔 수 있는 프랍: 그 방의 프랍 중 플레이어 소유이거나 공용이고, 아무도 쓰고 있지 않고,
+    // 그 플레이어의 지금 형태와 같은 도구(가족)가 아닌 것(새 시안 eligibleForms). 광산은 광차 공격 기준(CartRule.CartForm)
+    public static bool CanCurseInto(FormDefinition form, int player, string[] currentIds, int room)
     {
         if (form.Id == CurseExcludedId) return false;
 
@@ -155,6 +192,8 @@ public static class FormCatalog
             if (currentIds[i] == form.Id) return false;
         }
 
-        return true;
+        string current = player < currentIds.Length ? currentIds[player] : null;
+        if (room == 0) return CartRule.CartForm(form.Id, player) != CartRule.CartForm(current, player);
+        return FormTools.Family(form.Id) != FormTools.Family(current);
     }
 }

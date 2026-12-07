@@ -263,17 +263,39 @@ public sealed class GameFlowSystem
     private void TickBrief(float deltaTime, PlayerInput p1, PlayerInput p2)
     {
         UIFeed feed = Main.Instance.UI.Feed;
+        if (Run.OpeningLeft > 0f)
+        {
+            // 새 시안: 소개 카드 뒤 3·2·1을 1.2초에 세고 탑승!(광차)·시작!
+            Run.OpeningLeft = Math.Max(0f, Run.OpeningLeft - deltaTime);
+            int count = (int)Math.Ceiling(3f * Run.OpeningLeft / OpeningTime - 1e-4f);
+            if (count > 0 && count != Run.OpeningShown)
+            {
+                Run.OpeningShown = count;
+                feed.ShowBanner(count.ToString(), BannerTone.Normal, OpeningTime / 3f + 0.05f);
+                Main.Instance.Audio.Play(SoundId.Count);
+            }
+
+            if (Run.OpeningLeft > 0f) return;
+
+            Run.Briefing = false;
+            feed.ShowBanner(Run.StageIndex == 0 ? "탑승!" : "시작!", BannerTone.Normal, 0.58f);
+            Main.Instance.Audio.Play(SoundId.Go);
+            Main.Instance.Input.ClearGameplay();
+            return;
+        }
+
         Run.BriefAge += deltaTime;
         bool skip = Run.BriefAge > 0.3f && (p1.Action || p2.Action);
         if (feed.IntroVisible && !skip) return;
 
-        Run.Briefing = false;
         feed.HideIntro();
-        feed.ShowBanner("시작!", BannerTone.Normal, 0.9f);
-        Main.Instance.Audio.Play(SoundId.Go);
+        Run.OpeningLeft = OpeningTime;
+        Run.OpeningShown = 0;
         // 시작을 누른 키는 방에 넘기지 않는다.
         Main.Instance.Input.ClearGameplay();
     }
+
+    private const float OpeningTime = 1.2f;
 
     // 규칙이 가진 액터 위치로 유닛을 옮기고, 입력을 받는 칸의 자리 표시를 그린다.
     private void PlaceActors()

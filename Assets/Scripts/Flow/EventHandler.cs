@@ -9,10 +9,11 @@
 //
 // 캠페인 흐름 (프로토타입 HTML 기준)
 // 미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계
-// - 방 성공: 두 플레이어 강화 +1(최대 3) → 다음 방
-// - 방 패배(시간 초과 포함): 마녀가 방마다 정해진 한 명을 프랍으로 바꾼다(강화 0) → 다음 방
-// - 마녀의 회전 결계 승리: 승리 연출 → 처음부터 새 캠페인
-// - 마녀의 회전 결계 패배: 패배 장면 → 처음(광산)부터. 방별 패배 횟수는 유지
+// - 방 시작: 소개 카드 → 3·2·1(1.2초) → 탑승!/시작!
+// - 방 성공: 두 플레이어 강화 +1(최대 3) → 승리 변신(무작위 한 명을 그 방의 프랍으로, 강화 유지) → 다음 방
+// - 방 패배(시간 초과 포함): 마녀가 방별 일정(FormCatalog.Failures)에서 바꿀 수 있는 첫 형태로 한 명을 바꾼다(강화 0) → 다음 방
+// - 마녀의 회전 결계: 지금 형태로 판정한다. 승리하면 원래 모습으로 → 아웃트로 → 처음부터 새 캠페인
+// - 마녀의 회전 결계 패배: 패배 장면 → 「결계 재도전」(형태와 강화 유지) 또는 「처음부터 다시」(방별 패배 횟수 유지)
 //
 // 아케이드 흐름 (GameMode.Arcade, 진행 규칙은 ArcadeFlow)
 // - 시작: 원정 준비 → 컷씬 → 관문(또는 최종전) 배치 → ArcadeFlow가 소개, 카운트다운, 플레이, 결과
@@ -92,12 +93,12 @@ public sealed class FlowEventHandler
             return;
         }
 
-        // 결계 구역은 형태와 상관없이 기본 무기와 강화 레벨로 판정한다.
-        string[] weapons = { FormCatalog.SwordId, FormCatalog.WandId };
+        // 결계 구역은 지금 형태와 강화 레벨로 판정한다(새 시안). 저주를 받으면 ApplyForms로 바꾼다.
+        string[] forms = Main.Instance.Data.GetFormIds();
         for (int i = 0; i < RunFlow.RoomCount; i++)
         {
-            RuleContext context = CreateContext(RunFlow.BossNeeded, true, weapons);
-            if (!SpawnSlot(i, i, _flow.Witch.PickMode(), context, out _)) return;
+            RuleContext context = CreateContext(RunFlow.BossNeeded, true, forms);
+            if (!SpawnSlot(i, i, _flow.Witch.PickMode(i), context, out _)) return;
         }
 
         StageInfo front = Run.GetStage(0);
@@ -138,6 +139,7 @@ public sealed class FlowEventHandler
         // 방은 소개 카드를 본 뒤 시작한다(GameFlowSystem.TickBrief).
         Run.Briefing = true;
         Run.BriefAge = 0f;
+        Run.OpeningLeft = 0f;
     }
 
     // 방 결과: 성공은 강화 연출, 패배는 마녀의 변신 연출로 이어진다.
@@ -179,9 +181,9 @@ public sealed class FlowEventHandler
             return;
         }
 
-        if (e.Kind == SequenceKind.FailureSpell && Run.PendingPlayer >= 0)
+        if ((e.Kind == SequenceKind.FailureSpell || e.Kind == SequenceKind.VictorySpell) && Run.PendingPlayer >= 0)
         {
-            data.Players[Run.PendingPlayer].SetForm(Run.PendingForm, false);
+            data.Players[Run.PendingPlayer].SetForm(Run.PendingForm, e.Kind == SequenceKind.VictorySpell);
             Main.Instance.Units.RefreshAppearance();
             _flow.Stages.Log("리버스 인외! " + (Run.PendingPlayer + 1) + "P가 " + data.Players[Run.PendingPlayer].Form.Name + "(으)로 바뀌었어요");
             Feed.ShowBanner((Run.PendingPlayer + 1) + "P가 " + data.Players[Run.PendingPlayer].Form.Name + "(으)로!", BannerTone.Witch, 1.6f);
@@ -198,12 +200,25 @@ public sealed class FlowEventHandler
         switch (e.Kind)
         {
             case SequenceKind.Upgrade:
+                if (BeginVictorySpell()) return;
+                Run.StageIndex++;
+                BeginTransition();
+                return;
+
+            case SequenceKind.VictorySpell:
             case SequenceKind.FailureSpell:
                 Run.StageIndex++;
                 BeginTransition();
                 return;
 
             case SequenceKind.Defeat:
+                if (e.Choice == 0)
+                {
+                    // 결계 재도전: 형태와 강화를 그대로 두고 마녀의 회전 결계만 다시
+                    BeginTransition();
+                    return;
+                }
+
                 RestartCampaign(true);
                 return;
 
@@ -245,9 +260,23 @@ public sealed class FlowEventHandler
         PlayerData player = Main.Instance.Data.Players[e.Player];
         player.SetForm(e.FormId, true);
         Main.Instance.Units.RefreshAppearance();
+        ApplyForms();
         Main.Instance.Units.SetMood(e.Player, FaceMood.Hurt, 1.6f);
         _flow.Stages.Log((e.Player + 1) + "P가 " + player.Form.Name + "(으)로 바뀌었어요 (강화 +" + player.Level + " 유지)");
         Feed.ShowBanner((e.Player + 1) + "P가 " + player.Form.Name + "(으)로!", BannerTone.Witch, 1.6f);
+    }
+
+    // 결계를 다 깼다: 두 사람이 원래 모습(검·지팡이)으로. 강화는 유지
+    private void Handle(WitchFinaleBoundEvent e)
+    {
+        if (!Run.IsBoss) return;
+
+        PlayerData[] players = Main.Instance.Data.Players;
+        for (int i = 0; i < players.Length && i < FormCatalog.BaseForms.Length; i++) players[i].SetForm(FormCatalog.BaseForms[i].Id, true);
+        Main.Instance.Units.RefreshAppearance();
+        Main.Instance.Units.SetMood(-1, FaceMood.Normal, 0f);
+        ApplyForms();
+        _flow.Stages.Log("원래 모습으로! 1P 검 +" + players[0].Level + " · 2P 지팡이 +" + players[1].Level);
     }
 
     // 마녀의 회전 결계 결과
@@ -302,16 +331,50 @@ public sealed class FlowEventHandler
         if (result != MinigameResult.Failure) return;
 
         int room = Run.StageIndex;
-        int player = FormCatalog.Failures[room].Player;
-        string current = Main.Instance.Data.Players[player].FormId;
-        Run.PendingPlayer = player;
-        Run.PendingForm = FormCatalog.PickFailureForm(room, current, Run.Losses[room]);
+        string form = FormCatalog.PickFailureForm(room, Main.Instance.Data.GetFormIds(), Run.Losses[room], out int player);
         Run.Losses[room]++;
+        if (player < 0)
+        {
+            // 바꿀 형태가 없으면 변신 없이 다음 방으로
+            Run.StageIndex++;
+            BeginTransition();
+            return;
+        }
+
+        Run.PendingPlayer = player;
+        Run.PendingForm = form;
         // 벌받을 사람은 아픈 표정(방이 바뀌어 유닛을 다시 만들 때까지)
         Main.Instance.Units.SetMood(player, FaceMood.Hurt, 0f);
 
         _flow.Stages.Log(RunFlow.StageNames[room] + " 실패 · 마녀: 둘이 손발이 영 안 맞는군. 어디, 누굴 벌줄까?");
         BeginSequence(SequenceKind.FailureSpell);
+    }
+
+    // 방 성공 강화 뒤 승리 변신. 바꿀 형태가 없으면 false
+    private bool BeginVictorySpell()
+    {
+        int room = Run.StageIndex;
+        if (room < 0 || room >= RunFlow.RoomCount) return false;
+
+        int player = _flow.Random.Next(2);
+        string form = FormCatalog.PickRandomForm(room, Main.Instance.Data.GetFormIds(), _flow.Random, ref player);
+        if (form == null) return false;
+
+        Run.PendingPlayer = player;
+        Run.PendingForm = form;
+        Feed.ShowBanner("쌍둥이의 무기 강화 · 1P +" + Main.Instance.Data.Players[0].Level + "  /  2P +" + Main.Instance.Data.Players[1].Level, BannerTone.Good, 1.2f);
+        BeginSequence(SequenceKind.VictorySpell);
+        return true;
+    }
+
+    // 마녀의 회전 결계 구역 규칙에 지금 형태를 알린다(저주, 원래 모습으로).
+    private void ApplyForms()
+    {
+        string[] ids = Main.Instance.Data.GetFormIds();
+        for (int i = 0; i < Run.SlotCount; i++)
+        {
+            if (Run.GetRule(i) is IRuleForms rule) rule.SetForms(ids);
+        }
     }
 
     // 게임플레이를 멈추고 연출을 재생한다. 이후는 SequenceBound, SequenceFinished 이벤트가 이어 간다.

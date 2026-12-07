@@ -71,7 +71,7 @@ public sealed class HudPresenter : IPresenter
             model.Hint = flow.Phase == GamePhase.Playing && witch.Phase == WitchPhase.Active ? front?.Hint : null;
             if (front != null) Score(ref model, front);
             float turnIn = witch.NextTurnIn(run);
-            if (turnIn >= 0f && witch.TurnSpan > 0f) model.TurnFill = Math.Min(1f, turnIn / witch.TurnSpan);
+            if (turnIn >= 0f && witch.TurnSpan(run) > 0f) model.TurnFill = Math.Min(1f, turnIn / witch.TurnSpan(run));
         }
         else
         {

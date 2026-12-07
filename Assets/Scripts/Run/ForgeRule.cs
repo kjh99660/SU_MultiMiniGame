@@ -1,506 +1,518 @@
 using System;
 using System.Collections.Generic;
 
-// 대장간 규칙. 프로토타입 HTML의 buildForge를 옮겼다.
-// 0 펄펄 대장간: 2P가 화로에서 금빛까지 달구면 1P가 표시된 끝을 친다. 양쪽을 친 뒤 2P가 물통 자리에서 담금질한다.
-// 1 함께 담금질: 1P가 쇠를 잡아 압력을 채우면 2P가 신호에 맞춰 담근다.
-// 2 공명 세 박자: 정해진 순서대로 두 사람이 번갈아 새긴다.
-// 보드 좌표는 프로토타입 그대로(x: 좌우, y: 깊이)이며, 월드에서는 z = DepthCenter - y로 놓는다.
-// 화면: 작업대마다 화로·물통(모루는 방 프리팹의 PropSpot), 지금 작업대의 칼날(열기에 따라 색), 칠 끝 표시, 열기 게이지,
-// 제한 시간 점 고리, 망치·불티·김·연기 효과, 자리로 가야 할 사람의 화살표(IRuleVisuals)
-public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVisuals, IRuleCues
+// 대장간 「펄펄 대장간」. 새 시안(2026-12-07) HellDemoB.buildForge를 옮겼다. 이전 세 방식(달구기·붙잡기·새기기)은 없앴다.
+// 한 번의 단조:
+//  1) 둘이 각자 색 손잡이로 간다(손잡이 자리는 매번 바뀐다).
+//  2) 1P A/D, 2P ←/→를 같은 방향으로 눌러 가운데 모루판을 돌린다. 서로 반대면 돌지 않는다.
+//  3) 판의 표식이 타격 자리에 오면 둘이 함께 키를 놓는다(지나치면 천천히 되돌린다).
+//  4) 각자 색 타격 원에서 단조한다. 절반을 채우면 원이 반대쪽으로 옮겨져 따라가야 한다.
+//     형태마다 입력이 다르다(FormTools.Gesture). 동시에 치면 협동 보너스, 먼저 끝내면 짝을 돕는다.
+//  5) 둘 다 다 채우면 1회. 목표 횟수(방 3, 결계 2)를 채우면 성공. 방은 60초
+// 좌표: 프로토타입 판 좌표 (x, y)를 규칙 좌표 (x, -y)로 쓴다(새 시안의 판은 모루판이 원점). 모루판은 맵 가운데(반지름 1.46).
+// 판 범위는 x ±4.55, y ±2.96으로 맵 바닥(12 × 7) 안에 들어온다. 손잡이 크랭크는 손잡이 자리에서 바깥쪽으로 0.72 떨어져 있다.
+public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVisuals, IRuleCues, IRuleForms
 {
     public const float RoomDuration = 60f;
 
-    // forgeLayout
-    private static readonly float[] Stations = { -3.28f, 0f, 3.28f };
-    private const float PadRadius = 0.54f;
-    private const float HitOffset = 0.81f;
-    private const float HearthPadX = 1.72f;
-    private const float HearthPadZ = 1.12f;
-    private const float BathPadX = 1.72f;
-    private const float BathPadZ = 3.94f;
-    private const float DepthCenter = 2.5f;
+    // 새 시안 판은 원점 중심이다(이전 대장간 판은 y 0~5라 2.5를 썼다). 2.5를 그대로 두면 판 절반이 바닥 뒤로 밀려난다.
+    private const float DepthCenter = 0f;
+    private const float CrankOffset = 0.72f;
+    // 화로(프로토타입 chamber 앞 왼쪽 -4.55, 3.30)
+    private const float HearthX = -4.55f;
+    private const float HearthY = 3.30f;
+    private const float HandleReach = 0.62f;
+    private const float CenterRadius = 1.46f;
+    private const float PlateRadius = 1.24f;
+    private const float EdgeX = 4.55f;
+    private const float EdgeY = 2.96f;
+    private const float ShiftAt = 0.5f;
+    private const float BrakeRate = 4.2f;
+    private const float FlashTime = 0.46f;
+    private const float SwingTime = 0.18f;
+    private const int ProgressDots = 10;
 
-    // 화면 배치(월드 좌표). 모루는 Minigame2 프리팹의 PropSpot_anvil(z 0.5, 높이 1)
-    private const float AnvilZ = 0.5f;
-    private const float AnvilTop = 1f;
-    private const float BladeReach = 0.62f;
-    private const float HearthZ = DepthCenter - HearthPadZ + 0.8f;
-    private const float BathZ = DepthCenter - BathPadZ - 0.72f;
-    private const float FlipTime = 0.43f;
-    private const int GaugeCells = 12;
-    private const int RingDots = 12;
-    private const float RingRadius = 0.78f;
-    private const float StrikeEffect = 0.45f;
-    private const float SteamEffect = 0.8f;
+    private static readonly string Mission = "매번 새 손잡이로 가서 둘이 같은 방향으로 모루판을 돌려요.\n판의 표식이 타격 자리에 오면 함께 키를 놓아요.\n각자 색 원에서 단조하고, 원이 옮겨지면 따라가요.\n둘 다 다 두드리면 한 자루 완성이에요.";
 
-    private static readonly string[] Names = { "펄펄 대장간", "함께 담금질", "공명 세 박자" };
-    private static readonly string[] Verbs =
-    {
-        "칼날을 달구고 두드린 뒤 담금질하면 한 자루가 완성돼요.\n2P는 화로 앞 민트색 자리에서 ENTER를 꾹 눌러 칼날을 달궈요.\n게이지가 금빛 칸에 들어오면 손을 떼요.\n손을 떼면 게이지가 조금씩 내려가요.\n1P는 칼날 끝 주황색 자리에 서 있다가, 칼날이 금빛이 되면 SPACE로 내리쳐요.\n반대쪽 끝도 같은 방법으로 한 번 더 두드려요.\n마지막으로 2P가 물통 자리에서 ENTER를 누르면 담금질 끝!",
-        "1P는 왼쪽 자리에서 SPACE를 꾹 눌러 쇠를 붙잡아요.\n압력 게이지가 가득 차면 2P가 오른쪽 자리에서 제한 시간 안에 ENTER로 담가요.\n1P가 손을 떼면 처음부터 다시 해야 해요.",
-        "왼쪽 끝 → 가운데 → 오른쪽 끝 순서로 새겨요.\n양 끝은 1P가 SPACE로, 가운데는 2P가 ENTER로 쳐요.\n박자를 놓치면 처음부터 다시 해요."
-    };
-    private static readonly string[] SwordActions = { "SPACE 표시된 끝 내리치기", "SPACE 꾹 눌러 쇠 붙잡기", "SPACE 양 끝 새기기" };
-    private static readonly string[] WandActions = { "ENTER 꾹 눌러 달구기, 금빛에서 떼기  ·  ENTER 담금질", "ENTER 게이지가 차면 담그기", "ENTER 가운데 새기기" };
-
-    public string Verb => Verbs[_mode];
-    public string Sword => "1P   WASD 이동  ·  " + SwordActions[_mode];
-    public string Wand => "2P   방향키 이동  ·  " + WandActions[_mode];
-    private static readonly int[][] Patterns = { new[] { 0, 0, 1 }, new[] { 0, 1 }, new[] { 0, 1, 0 } };
+    // 1P(왼쪽)·2P(오른쪽) 타격 자리 후보와 손잡이 후보(프로토타입 판 좌표). 1P는 x를 뒤집는다.
+    private static readonly float[,] SpotSites = { { 2.42f, -1.62f }, { 2.57f, -1.57f }, { 2.43f, 1.57f }, { 2.55f, 1.53f } };
+    private static readonly float[,] HandleSites = { { 0.68f, -2.56f }, { 0.70f, 2.55f }, { 3.91f, -0.02f }, { 4.15f, 0.18f } };
 
     private enum Phase
     {
-        Heat,
-        Overheat,
-        Strike,
-        Flip,
-        Quench,
-        Brace,
-        Dip,
-        Echo
+        Turn,
+        Strike
     }
 
-    private readonly int _mode;
+    private struct Tool
+    {
+        public bool Pressed;
+        public bool At;
+        public float HitAt;
+        public float Next;
+    }
+
+    private struct Spark
+    {
+        public float X;
+        public float Z;
+        public float Age;
+        public int Count;
+        public bool Strong;
+    }
+
     private readonly Random _random;
+    private readonly bool _boss;
+    private readonly float _power;
+    private readonly float _tolerance;
+    private readonly float _turnSpeed;
+    private readonly string[] _forms = new string[2];
     private readonly int[] _levels = new int[2];
-    private readonly string _blade;
-    private readonly string _wand;
-    private readonly bool _measured;
-    private readonly bool _levering;
-    private readonly bool _hitching;
-    private readonly float _hotWindow;
-    private readonly float _waterWindow;
-    private readonly float _clampWindow;
-    private readonly float _echoWindow;
+    private readonly ToolMotor[] _motors = new ToolMotor[2];
 
     private readonly float[] _ax = new float[2];
     private readonly float[] _ay = new float[2];
+    private readonly bool[] _moving = new bool[2];
+
+    private readonly float[] _hx = new float[2];
+    private readonly float[] _hy = new float[2];
+    private readonly int[] _handleIndex = { -1, -1 };
+    private readonly List<int>[] _unusedHandles = { new List<int>(), new List<int>() };
+    private readonly float[] _sx = new float[2];
+    private readonly float[] _sy = new float[2];
+    private readonly int[] _spotIndex = { -1, -1 };
+    private readonly int[] _openingSpot = { -1, -1 };
+    private readonly float[] _marks = new float[2];
+    private readonly float[] _progress = new float[2];
+    private readonly bool[] _shifted = new bool[2];
+    private readonly Tool[] _tools = new Tool[2];
+    private readonly int[] _turnInput = new int[2];
 
     private Phase _phase;
-    private int _target;
-    private int _firstSide;
-    private int _beats;
-    private float _heat;
-    // 화로 입력을 끊었을 때 식는 빠르기: 게이지 1초에 2칸(12칸 중). 이전에는 금빛 칸 아래에서만 0.13
-    private const float CoolRate = 2f / GaugeCells;
-    private float _settle;
-    private float _pressure;
-    private float _windowLeft;
-    private float _flip;
+    private float _angle;
+    private float _spin;
+    private float _goal;
+    private bool _recovering;
+    private float _elapsed;
     private float _flash;
-    private float _press;
-    private bool _prepared;
-    private bool _quenchPrimed;
-    private string _notice = "";
-
-    // 연출 상태
-    private struct Effect
-    {
-        public bool Steam;
-        public float X;
-        public float Y;
-        public float Z;
-        public float Side;
-        public float Age;
-        // 불티 개수(금빛 구간 한가운데서 칠수록 많다)
-        public int Sparks;
-    }
-
-    private readonly List<RuleCue> _cues = new List<RuleCue>();
-    // 다음 작업대 안내(완성 직후 새 작업대 위 큰 표시) 남은 시간
-    private float _guide;
-    private const float GuideTime = 1.4f;
-    // 완성 칼날 거치대(앞 왼쪽 구석)
-    private const float RackX = -4.6f;
-    private const float RackZ = -2.55f;
-
-    private readonly List<Effect> _effects = new List<Effect>();
+    private float _combo;
+    private float _crank;
+    private readonly float[] _swing = { -1f, -1f };
+    private readonly List<Spark> _sparks = new List<Spark>();
     private readonly List<string> _sounds = new List<string>();
-    private bool _heating;
-    private float _time;
+    private readonly List<RuleCue> _cues = new List<RuleCue>();
+    private bool _brakeShown;
 
     public ForgeRule(int mode, RuleContext context)
     {
-        _mode = mode < 0 || mode > 2 ? 0 : mode;
         _random = new Random(context.Seed);
+        _boss = context.Boss;
         Needed = context.Needed;
-
-        _levels[0] = RuleMath.Level(context.Levels, 0);
-        _levels[1] = RuleMath.Level(context.Levels, 1);
-        _blade = RuleMath.FormId(context.FormIds, 0);
-        _wand = RuleMath.FormId(context.FormIds, 1);
-        _measured = _wand == "torch" || _wand == "bucket";
-        _levering = _blade == "pickaxe";
-        _hitching = _blade == "rope";
-
-        _hotWindow = 3f + _levels[0] * 0.18f;
-        _waterWindow = 3.2f + _levels[1] * 0.16f;
-        _clampWindow = 2.6f + _levels[1] * 0.16f;
-        _echoWindow = 2.35f + Math.Max(_levels[0], _levels[1]) * 0.15f;
-
-        _target = _random.Next(3);
-        _firstSide = _mode == 0 ? FirstBend() : -1;
-        _ax[0] = Stations[_target] - 1.43f;
-        _ay[0] = 2.94f;
-        _ax[1] = Stations[_target] + 1.43f;
-        _ay[1] = 3.02f;
-
-        Reset(StartPhase(), null);
-        if (_mode == 0)
+        _power = _boss ? 1.32f : 1.12f;
+        _tolerance = _boss ? 0.27f : 0.25f;
+        _turnSpeed = _boss ? 1f : 0.88f;
+        for (int i = 0; i < 2; i++)
         {
-            Pads(out float x0, out float y0, out float x1, out float y1);
-            _ax[0] = x0;
-            _ay[0] = y0;
-            _ax[1] = x1;
-            _ay[1] = y1;
+            _forms[i] = RuleMath.FormId(context.FormIds, i);
+            _levels[i] = RuleMath.Level(context.Levels, i);
+            _tools[i].HitAt = float.NegativeInfinity;
+        }
+
+        NewStock();
+        for (int i = 0; i < 2; i++)
+        {
+            _ax[i] = _hx[i];
+            _ay[i] = _hy[i];
         }
     }
 
-    public string Name => "대장간 · " + Names[_mode];
+    public string Name => "펄펄 대장간";
     public float Duration => RoomDuration;
     public int Complete { get; private set; }
     public int Needed { get; private set; }
     public int ActorCount => 2;
 
+    public string Verb => Mission;
+    public void SetForms(string[] formIds)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            string id = RuleMath.FormId(formIds, i);
+            if (id == _forms[i]) continue;
+            _forms[i] = id;
+            _motors[i] = default;
+        }
+    }
+
+    public bool HoldsTurn => false;
+
+    public string Sword => "1P   WASD 이동  ·  손잡이에서 A·D(2P와 같은 방향)  ·  " + FormTools.Key(0, _forms[0]) + " " + FormTools.ForgeAction(_forms[0]);
+    public string Wand => "2P   방향키 이동  ·  손잡이에서 ←→(1P와 같은 방향)  ·  " + FormTools.Key(1, _forms[1]) + " " + FormTools.ForgeAction(_forms[1]);
+
+    private static float Wrap(float angle)
+    {
+        return (float)Math.Atan2(Math.Sin(angle), Math.Cos(angle));
+    }
+
+    private float Gap => Wrap(_goal - _angle);
+    private float StopGap => Gap - _spin * Math.Abs(_spin) / (2f * BrakeRate);
+    private bool Playing => Complete < Needed && _flash <= 0f;
+
+    private float Reach(int i)
+    {
+        float bonus;
+        switch (FormTools.Family(_forms[i]))
+        {
+            case "rope": bonus = 0.68f; break;
+            case "pickaxe": bonus = 0.10f; break;
+            case "barrel": bonus = 0.29f; break;
+            case "wand": bonus = 0.21f; break;
+            default: bonus = 0f; break;
+        }
+
+        return 0.57f + _levels[i] * 0.027f + bonus;
+    }
+
+    private bool AtHandle(int i)
+    {
+        return RuleMath.Distance(_ax[i], _ay[i], _hx[i], _hy[i]) <= HandleReach;
+    }
+
+    private bool OnRing(int i)
+    {
+        return RuleMath.Distance(_ax[i], _ay[i], _sx[i], _sy[i]) <= Reach(i);
+    }
+
+    private bool CanAssist(int i)
+    {
+        return _shifted[i] && _progress[i] < 0.88f && OnRing(i);
+    }
+
+    // 망치·열쇠는 박자, 나무통은 굴리기, 양동이는 테두리, 그 밖 누르기 형태는 연타
+    private string ModeOf(int i)
+    {
+        string family = FormTools.Family(_forms[i]);
+        if (family == "hammer" || family == "key") return "beat";
+        if (family == "barrel") return "roll";
+        if (family == "bucket") return "rim";
+        ToolGesture gesture = FormTools.Gesture(_forms[i]);
+        return gesture == ToolGesture.Tap ? "mash" : gesture == ToolGesture.Hold ? "hold" : "charge";
+    }
+
+    private float Beat => _elapsed / 0.92f % 1f;
+    private bool BeatReady => Beat < 0.38f;
+
+    private static void Spot(int player, int index, out float x, out float y)
+    {
+        float side = player == 0 ? -1f : 1f;
+        x = side * SpotSites[index, 0];
+        y = SpotSites[index, 1];
+    }
+
+    private void NewStock()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            // 손잡이: 아직 안 쓴 자리 중에서(전과 다른 곳)
+            List<int> pool = _unusedHandles[i];
+            if (pool.Count == 0)
+            {
+                for (int k = 0; k < HandleSites.GetLength(0); k++) pool.Add(k);
+            }
+
+            int pick;
+            do
+            {
+                pick = pool[_random.Next(pool.Count)];
+            }
+            while (pick == _handleIndex[i] && pool.Count > 1);
+
+            pool.Remove(pick);
+            _handleIndex[i] = pick;
+            float side = i == 0 ? -1f : 1f;
+            _hx[i] = side * HandleSites[pick, 0];
+            _hy[i] = HandleSites[pick, 1];
+
+            // 타격 자리: 전 자리, 처음 자리와 다른 곳
+            int spot;
+            do
+            {
+                spot = _random.Next(SpotSites.GetLength(0));
+            }
+            while (spot == _spotIndex[i] || spot == _openingSpot[i]);
+
+            _spotIndex[i] = spot;
+            _openingSpot[i] = spot;
+            Spot(i, spot, out _sx[i], out _sy[i]);
+            _marks[i] = (float)Math.Atan2(_sy[i], _sx[i]);
+            _progress[i] = 0f;
+            _shifted[i] = false;
+            _tools[i] = new Tool { HitAt = float.NegativeInfinity };
+            _turnInput[i] = 0;
+        }
+
+        float turn = (_boss ? 1.32f : 2.30f) + (float)_random.NextDouble() * 0.40f;
+        _goal = Wrap(_angle + (_random.NextDouble() < 0.5 ? -turn : turn));
+        _recovering = false;
+        _phase = Phase.Turn;
+        _spin = 0f;
+        _brakeShown = false;
+    }
+
     public string Hint
     {
         get
         {
-            string count = " (" + Complete + "/" + Needed + ")";
-            string side = StrikeSide() < 0 ? "왼쪽" : "오른쪽";
-            string notice = string.IsNullOrEmpty(_notice) ? "" : " · " + _notice;
-            switch (_phase)
-            {
-                case Phase.Heat: return "2P 화로에서 ENTER 꾹 → 금빛 칸에서 떼기 · 1P " + side + " 끝 자리에서 대기" + count + notice;
-                case Phase.Overheat: return "너무 뜨거워요! 게이지가 내려갈 때까지 식는 중" + count;
-                case Phase.Strike: return "금빛! 1P " + side + " 끝을 지금 SPACE로 치기" + count;
-                case Phase.Flip: return "칼날 뒤집는 중" + count;
-                case Phase.Quench: return "2P 물통 자리로 가서 ENTER로 담금질" + count;
-                case Phase.Brace: return "1P 고정 자리에서 SPACE 유지" + count + notice;
-                case Phase.Dip: return "2P 지금 담그기 (ENTER)" + count;
-                default: return (Patterns[_mode][_beats] == 0 ? "1P " + side : "2P 가운데") + " 새기기" + count + notice;
-            }
+            if (!Playing) return null;
+            return Prompt(0) + " · " + Prompt(1);
         }
     }
 
-    private Phase StartPhase()
+    private string Prompt(int i)
     {
-        return _mode == 0 ? Phase.Heat : _mode == 1 ? Phase.Brace : Phase.Echo;
-    }
-
-    private int FirstBend()
-    {
-        return _random.NextDouble() < 0.5 ? -1 : 1;
-    }
-
-    private int StrikeSide()
-    {
-        return _beats == 0 ? _firstSide : -_firstSide;
-    }
-
-    private void HeatBand(out float low, out float high)
-    {
-        float center = _beats == 0 ? 0.57f : 0.72f;
-        float half = 0.12f + _levels[1] * 0.012f;
-        low = center - half;
-        high = center + half;
-    }
-
-    private bool InBand()
-    {
-        HeatBand(out float low, out float high);
-        return _heat >= low && _heat <= high;
-    }
-
-    // 플레이어 번호 순서의 작업 자리
-    private void Pads(out float x0, out float y0, out float x1, out float y1)
-    {
-        float x = Stations[_target];
-        if (_mode == 0)
+        string who = (i + 1) + "P ";
+        if (_phase == Phase.Turn)
         {
-            bool quench = _phase == Phase.Quench;
-            x0 = x + StrikeSide() * HitOffset;
-            y0 = 2f;
-            x1 = x + (quench ? BathPadX : HearthPadX);
-            y1 = quench ? BathPadZ : HearthPadZ;
-            return;
+            if (!AtHandle(i)) return who + "내 색 손잡이로";
+            bool brake = Math.Abs(StopGap) <= _tolerance;
+            if (brake) return who + (i == 0 ? "A/D" : "←/→") + " 놓기(표식 도착 · 함께)";
+            bool conflict = _turnInput[0] != 0 && _turnInput[1] != 0 && _turnInput[0] != _turnInput[1];
+            string key = StopGap < 0f ? (i == 0 ? "A" : "←") : (i == 0 ? "D" : "→");
+            if (conflict) return who + "서로 반대예요 · 방향 맞추기";
+            return who + key + (_recovering ? " 천천히 되돌리기" : " 둘이 같은 방향으로 돌리기");
         }
 
-        if (_mode == 1)
-        {
-            x0 = x - 0.9f;
-            y0 = 1.93f;
-            x1 = x + 0.9f;
-            y1 = 1.93f;
-            return;
-        }
-
-        x0 = x + StrikeSide() * HitOffset;
-        y0 = 2f;
-        x1 = x + 1.57f;
-        y1 = 0.7f;
-    }
-
-    private void Near(out bool near0, out bool near1)
-    {
-        Pads(out float x0, out float y0, out float x1, out float y1);
-        float d0 = _blade == "barrel" && _phase == Phase.Strike
-            ? RuleMath.Distance((_ax[0] - x0) * 0.72f, _ay[0], 0f, y0)
-            : RuleMath.Distance(_ax[0], _ay[0], x0, y0);
-        near0 = d0 <= PadRadius;
-        near1 = RuleMath.Distance(_ax[1], _ay[1], x1, y1) <= PadRadius;
-    }
-
-    private void OpenWindow(Phase phase, float length)
-    {
-        _phase = phase;
-        _windowLeft = length;
-    }
-
-    private void Reset(Phase phase, string notice)
-    {
-        OpenWindow(phase, 0f);
-        _heat = _settle = _pressure = _flip = 0f;
-        _prepared = false;
-        _press = 0f;
-        _quenchPrimed = false;
-        if (notice != null) _notice = notice;
-    }
-
-    private void Finish()
-    {
-        Pads(out float fx0, out float fy0, out float fx1, out float fy1);
-        float stationX = Stations[_target];
-        if (_mode == 0) AddEffect(true, stationX + BathPadX, 0.45f, BathZ, 0f);
-        else if (_mode == 1) AddEffect(true, fx1, 0.3f, DepthCenter - fy1, 0f);
-        else AddEffect(true, stationX, AnvilTop, AnvilZ, 0f);
-        _sounds.Add(SoundId.ForgeQuench);
-        _cues.Add(RuleCue.Act(_mode == 2 ? Patterns[_mode][Math.Max(0, _beats - 1)] : 1));
-        Complete++;
-        if (Complete < Needed)
-        {
-            _cues.Add(RuleCue.Banner("한 자루 완성!  " + Complete + "/" + Needed, BannerTone.Good, 1f));
-            _cues.Add(RuleCue.Flash(1f, 0.8f, 0.4f, 0.2f, 0.25f));
-            _guide = GuideTime;
-        }
-        _flash = 0.38f;
-        _beats = 0;
-        _notice = "";
-        Reset(StartPhase(), null);
-        if (Complete >= Needed) return;
-
-        int previous = _target;
-        _target = (previous + (_random.NextDouble() < 0.5 ? 1 : 2)) % 3;
-        if (_mode == 0) _firstSide = FirstBend();
+        bool helping = _progress[i] >= 1f;
+        if (helping && !CanAssist(1 - i)) return who + "짝 타격 대기";
+        if (!OnRing(i)) return who + (_shifted[i] ? "옮겨진 내 색 원으로" : "내 색 타격 원으로");
+        return who + FormTools.Key(i, _forms[i]) + (helping ? " 짝 단조 돕기" : " 단조하기");
     }
 
     public MinigameResult Tick(float deltaTime, PlayerInput p1, PlayerInput p2)
     {
-        if (Complete >= Needed) return MinigameResult.Success;
-
-        _time += deltaTime;
-        _heating = false;
-        _guide = Math.Max(0f, _guide - deltaTime);
-        for (int i = _effects.Count - 1; i >= 0; i--)
-        {
-            Effect effect = _effects[i];
-            effect.Age += deltaTime;
-            if (effect.Age >= (effect.Steam ? SteamEffect : StrikeEffect)) _effects.RemoveAt(i);
-            else _effects[i] = effect;
-        }
-
-        _flash = Math.Max(0f, _flash - deltaTime);
-
-        // 프로토타입 보드는 위쪽이 -y이므로 입력 Y를 뒤집는다.
-        PlayerInput[] inputs = { p1, p2 };
+        _elapsed += deltaTime;
+        _combo = Math.Max(0f, _combo - 2.8f * deltaTime);
         for (int i = 0; i < 2; i++)
         {
-            PlayerInput input = inputs[i];
-            input.Y = -input.Y;
-            RuleMath.Walk(ref _ax[i], ref _ay[i], input, deltaTime * (4.75f + _levels[i] * 0.19f), -5.48f, 5.48f, 0.55f, 4.48f);
+            if (_swing[i] >= 0f) _swing[i] += deltaTime;
+            if (_swing[i] > SwingTime + 0.35f) _swing[i] = -1f;
         }
 
-        if (_flash > 0f) return MinigameResult.None;
-
-        Near(out bool near0, out bool near1);
-        Phase phase = _phase;
-        bool timed = _windowLeft > 0f;
-        if (timed) _windowLeft = Math.Max(0f, _windowLeft - deltaTime);
-
-        if (_mode == 0) TickHeatAndStrike(deltaTime, p1, p2, near0, near1, phase);
-        else if (_mode == 1) TickBrace(deltaTime, p1, p2, near0, near1, phase);
-        else TickEcho(p1, p2, near0, near1, timed);
-
-        return Complete >= Needed ? MinigameResult.Success : MinigameResult.None;
-    }
-
-    private void TickHeatAndStrike(float deltaTime, PlayerInput p1, PlayerInput p2, bool near0, bool near1, Phase phase)
-    {
-        bool seated = _prepared;
-        if (phase == Phase.Heat || phase == Phase.Strike)
+        for (int i = _sparks.Count - 1; i >= 0; i--)
         {
-            if (!near0 || _levering && !p1.Held) _prepared = false;
-            if (near0 && (_levering && (p1.Action || p1.Held) || _hitching && phase == Phase.Heat && p1.Action)) _prepared = true;
+            Spark spark = _sparks[i];
+            spark.Age += deltaTime;
+            if (spark.Age > 0.45f) _sparks.RemoveAt(i);
+            else _sparks[i] = spark;
         }
 
-        if (phase == Phase.Heat)
+        if (Complete >= Needed)
         {
-            HeatBand(out float low, out float high);
-            bool adding = near1 && (_measured ? (_wand == "bucket" ? p2.Release : p2.Action) : p2.Held);
-            _heating = near1 && (_measured || p2.Held);
-            if (adding)
+            _flash = Math.Max(0f, _flash - deltaTime);
+            return _flash <= 0f || _boss ? MinigameResult.Success : MinigameResult.None;
+        }
+
+        PlayerInput[] inputs = { p1, p2 };
+        bool turning = _phase == Phase.Turn;
+        for (int i = 0; i < 2; i++)
+        {
+            _turnInput[i] = turning && AtHandle(i) && inputs[i].Y == 0f ? Math.Sign(inputs[i].X) : 0;
+            Move(i, _turnInput[i] != 0 ? default : inputs[i], deltaTime);
+        }
+
+        if (_flash > 0f)
+        {
+            _flash = Math.Max(0f, _flash - deltaTime);
+            if (_flash <= 0f) NewStock();
+            return MinigameResult.None;
+        }
+
+        if (turning)
+        {
+            Turn(deltaTime, inputs);
+            return MinigameResult.None;
+        }
+
+        bool focus = FormTools.Family(_forms[1]) == "lantern" && p2.Held && OnRing(1);
+        bool[] worked = new bool[2];
+        bool[] channels = new bool[2];
+        for (int i = 0; i < 2; i++)
+        {
+            bool used = _motors[i].Step(deltaTime, inputs[i], FormTools.Gesture(_forms[i]));
+            worked[i] = Work(i, inputs[i], used, deltaTime, focus);
+            channels[i] = FormTools.Gesture(_forms[i]) == ToolGesture.Hold;
+            if (worked[i]) _tools[i].HitAt = _elapsed;
+        }
+
+        // 둘이 0.22초 안에 같이 치면 협동 보너스
+        if ((worked[0] || worked[1]) && _elapsed - _tools[0].HitAt <= 0.22f && _elapsed - _tools[1].HitAt <= 0.22f)
+        {
+            float bonus = _power * (channels[0] && channels[1] ? deltaTime * 0.095f : 0.032f);
+            for (int i = 0; i < 2; i++)
             {
-                _settle = 0f;
-                _heat = Math.Min(1f, _heat + (_measured ? 0.25f : deltaTime * (0.66f + _levels[1] * 0.05f)));
-                if (_heat > high)
-                {
-                    _phase = Phase.Overheat;
-                    _notice = "너무 뜨거워요";
-                    _sounds.Add(SoundId.ForgeOverheat);
-                    _cues.Add(RuleCue.Hurt(1));
-                }
+                Give(i, bonus);
+                if (!channels[i]) _tools[i].HitAt = float.NegativeInfinity;
             }
-            else if (InBand())
+
+            if (_combo <= 0f)
             {
-                // 손을 떼면 금빛 칸 안에서도 식는다(개발 담당 지시 2026-12-07). 칸을 벗어나기 전에 1P가 받아야 한다.
-                if (!_measured) _heat = Math.Max(0f, _heat - deltaTime * CoolRate);
-                _settle += deltaTime;
-                if (_settle >= 0.17f && near0 && (!_hitching || _prepared))
-                {
-                    OpenWindow(Phase.Strike, _hotWindow);
-                    _sounds.Add(SoundId.ForgeReady);
-                }
-            }
-            else
-            {
-                _settle = 0f;
-                if (!_measured) _heat = Math.Max(0f, _heat - deltaTime * CoolRate);
-            }
-            return;
-        }
-
-        if (phase == Phase.Overheat)
-        {
-            _heat = Math.Max(0f, _heat - deltaTime * 0.52f);
-            HeatBand(out float low, out _);
-            if (_heat < low)
-            {
-                if (_measured) _heat = 0f;
-                _phase = Phase.Heat;
-            }
-            return;
-        }
-
-        if (phase == Phase.Strike)
-        {
-            _press = near0 && p1.Held ? _press + deltaTime : 0f;
-            bool strike = _levering ? seated && p1.Release
-                : _hitching ? seated && p1.Action
-                : _blade == "shield" ? _press >= 0.25f
-                : p1.Action;
-
-            if (_windowLeft <= 0f)
-            {
-                Reset(Phase.Heat, "식었어요");
-                _sounds.Add(SoundId.ForgeCool);
-                _cues.Add(RuleCue.Hurt(0));
-            }
-            else if (near0 && strike)
-            {
-                int side = StrikeSide();
-                AddEffect(false, Stations[_target] + side * BladeReach, AnvilTop + 0.05f, AnvilZ, side);
-                // 금빛 구간 한가운데서 쳤을수록 불티가 많다(판정과는 상관없음).
-                HeatBand(out float bandLow, out float bandHigh);
-                float centered = 1f - Math.Min(1f, Math.Abs(_heat - (bandLow + bandHigh) * 0.5f) / Math.Max(0.01f, (bandHigh - bandLow) * 0.5f));
-                Effect strikeEffect = _effects[_effects.Count - 1];
-                strikeEffect.Sparks = 6 + (int)Math.Round(centered * 12f);
-                _effects[_effects.Count - 1] = strikeEffect;
-                _sounds.Add(SoundId.ForgeHammer);
-                _cues.Add(RuleCue.Act(0));
-                _cues.Add(RuleCue.Hitstop(0.05f));
-                _cues.Add(RuleCue.Shake(0.06f + centered * 0.06f, 0.15f));
-                _beats++;
-                Reset(Phase.Flip, null);
-                if (_beats == 2) OpenWindow(Phase.Quench, _waterWindow);
-                else _flip = FlipTime;
-            }
-            return;
-        }
-
-        if (phase == Phase.Flip)
-        {
-            _flip = Math.Max(0f, _flip - deltaTime);
-            if (_flip <= 0f) Reset(Phase.Heat, null);
-            return;
-        }
-
-        // Quench
-        if (_windowLeft <= 0f)
-        {
-            _beats = 0;
-            Reset(Phase.Heat, "담금질을 놓쳤어요");
-            _sounds.Add(SoundId.ForgeCool);
-            _cues.Add(RuleCue.Hurt(1));
-            return;
-        }
-
-        if (!near1) _quenchPrimed = false;
-        if (near1 && p2.Action) _quenchPrimed = true;
-        if (near1 && (_wand == "bucket" ? _quenchPrimed && p2.Release : p2.Action)) Finish();
-    }
-
-    private void TickBrace(float deltaTime, PlayerInput p1, PlayerInput p2, bool near0, bool near1, Phase phase)
-    {
-        if (!near0 || !p1.Held)
-        {
-            Reset(Phase.Brace, null);
-        }
-        else if (phase == Phase.Brace)
-        {
-            _pressure = Math.Min(1f, _pressure + deltaTime * (1.72f + _levels[0] * 0.16f));
-            if (_pressure >= 1f)
-            {
-                OpenWindow(Phase.Dip, _clampWindow);
+                _cues.Add(RuleCue.Banner("합동 강타!", BannerTone.Good, 0.7f));
                 _sounds.Add(SoundId.ForgeReady);
-                _cues.Add(RuleCue.Act(0));
             }
+
+            _combo = 1f;
         }
-        else if (_windowLeft <= 0f)
+
+        // 절반을 채우면 타격 원이 같은 편 반대쪽으로 옮겨진다.
+        for (int i = 0; i < 2; i++)
         {
-            Reset(Phase.Brace, "담금질을 놓쳤어요");
-            _sounds.Add(SoundId.ForgeCool);
-            _cues.Add(RuleCue.Hurt(1));
+            if (_shifted[i] || _progress[i] < ShiftAt) continue;
+            int next;
+            float nx;
+            float ny;
+            do
+            {
+                next = _random.Next(SpotSites.GetLength(0));
+                Spot(i, next, out nx, out ny);
+            }
+            while (ny * _sy[i] >= 0f);
+
+            _spotIndex[i] = next;
+            _sx[i] = nx;
+            _sy[i] = ny;
+            _shifted[i] = true;
+            _tools[i].At = false;
+            _tools[i].HitAt = float.NegativeInfinity;
+            _sounds.Add(SoundId.PrisonClick);
         }
-        else if (near1 && p2.Action)
+
+        if (_progress[0] >= 1f && _progress[1] >= 1f)
         {
-            Finish();
+            Complete++;
+            _flash = FlashTime;
+            _sounds.Add(SoundId.ForgeQuench);
+            _cues.Add(RuleCue.Banner(Complete >= Needed ? "완성!" : "단조 성공", BannerTone.Good, 0.9f));
+            _cues.Add(RuleCue.Flash(1f, 0.85f, 0.5f, 0.3f, 0.25f));
+            if (Complete >= Needed && _boss) return MinigameResult.Success;
         }
+
+        if (!_boss && _elapsed > RoomDuration) return MinigameResult.Failure;
+        return MinigameResult.None;
     }
 
-    private void TickEcho(PlayerInput p1, PlayerInput p2, bool near0, bool near1, bool timed)
+    // 걷기. 모루 원 안으로는 들어갈 수 없고 테두리로 밀려난다. 판 좌표는 아래가 +y라서 위(+Y) 입력을 뒤집는다.
+    private void Move(int i, PlayerInput input, float deltaTime)
     {
-        int next = Patterns[_mode][_beats];
-        bool near = next == 0 ? near0 : near1;
-        bool action = next == 0 ? p1.Action : p2.Action;
+        float step = deltaTime * (4.85f + _levels[i] * 0.14f);
+        float x = input.X;
+        float y = -input.Y;
+        float length = (float)Math.Sqrt(x * x + y * y);
+        _moving[i] = length > 0f;
+        if (!_moving[i]) return;
 
-        if (timed && _windowLeft <= 0f)
+        float scale = step / Math.Max(1f, length);
+        float nx = RuleMath.Clamp(_ax[i] + x * scale, -EdgeX, EdgeX);
+        float ny = RuleMath.Clamp(_ay[i] + y * scale, -EdgeY, EdgeY);
+        float radius = (float)Math.Sqrt(nx * nx + ny * ny);
+        if (radius < CenterRadius)
         {
-            _beats = 0;
-            _cues.Add(RuleCue.Hurt(next));
-            Reset(Phase.Echo, "박자를 놓쳤어요");
-            _sounds.Add(SoundId.ForgeCool);
+            float angle = (float)Math.Atan2(ny, nx);
+            nx = (float)Math.Cos(angle) * CenterRadius;
+            ny = (float)Math.Sin(angle) * CenterRadius;
         }
-        else if (near && action)
+
+        _ax[i] = nx;
+        _ay[i] = ny;
+    }
+
+    private void Turn(float deltaTime, PlayerInput[] inputs)
+    {
+        int left = _turnInput[0];
+        int right = _turnInput[1];
+        int drive = left == right ? left : 0;
+        float before = Gap;
+        bool returning = _recovering && drive * before > 0f;
+        float wanted = drive * (returning ? 0.64f : _turnSpeed);
+        float rate = drive != 0 && drive * _spin >= 0f ? 3.1f : BrakeRate;
+        float next = _spin + RuleMath.Clamp(wanted - _spin, -rate * deltaTime, rate * deltaTime);
+        float step = (_spin + next) * deltaTime * 0.5f;
+        bool crosses = step * before > 0f && Math.Abs(step) >= Math.Abs(before);
+        bool caught = returning && crosses || _recovering && before == 0f && _spin == 0f;
+        _angle = caught ? _goal : Wrap(_angle + step);
+        _spin = caught ? 0f : next;
+        _crank += step;
+        _recovering |= crosses;
+
+        bool brake = Math.Abs(StopGap) <= _tolerance;
+        if (brake && !_brakeShown && drive != 0)
         {
-            float side = next == 0 ? StrikeSide() : 0f;
-            AddEffect(false, Stations[_target] + side * BladeReach, AnvilTop + 0.05f, AnvilZ, side == 0f ? 1f : side);
-            _sounds.Add(SoundId.ForgeHammer);
-            _cues.Add(RuleCue.Act(next));
-            if (++_beats == Patterns[_mode].Length) Finish();
-            else OpenWindow(Phase.Echo, _echoWindow);
+            _brakeShown = true;
+            _sounds.Add(SoundId.PrisonReady);
         }
+
+        if (_spin != 0f || Math.Abs(Gap) > _tolerance) return;
+        if (inputs[0].X != 0f || inputs[0].Y != 0f || inputs[1].X != 0f || inputs[1].Y != 0f) return;
+        if (!AtHandle(0) || !AtHandle(1)) return;
+
+        _phase = Phase.Strike;
+        _sounds.Add(SoundId.ForgeHammer);
+        _cues.Add(RuleCue.Banner("지금!", BannerTone.Good, 0.6f));
+    }
+
+    private void Give(int i, float amount)
+    {
+        if (_progress[i] < 1f) _progress[i] = Math.Min(1f, _progress[i] + amount);
+        else if (CanAssist(1 - i)) _progress[1 - i] = Math.Min(0.88f, _progress[1 - i] + amount * 0.53f);
+    }
+
+    private bool Work(int i, PlayerInput input, bool used, float deltaTime, bool focus)
+    {
+        ref Tool tool = ref _tools[i];
+        string mode = ModeOf(i);
+        ToolGesture gesture = FormTools.Gesture(_forms[i]);
+        bool at = OnRing(i);
+        bool atBefore = tool.At;
+        bool wasHeld = tool.Pressed;
+        tool.At = at;
+        tool.Pressed = input.Held;
+        // 누르기 형태는 누른 채로 원에 들어와도 친다.
+        bool tap = used || gesture == ToolGesture.Tap && input.Held && (!wasHeld || at != atBefore);
+
+        if (!at)
+        {
+            tool.HitAt = float.NegativeInfinity;
+            if (input.Action && _elapsed >= tool.Next && !_moving[i])
+            {
+                _swing[i] = 0f;
+                tool.Next = _elapsed + 0.18f;
+                _sounds.Add(SoundId.ForgeCool);
+            }
+
+            return false;
+        }
+
+        if (_progress[i] >= 1f && !CanAssist(1 - i)) return false;
+        if (!tap) return false;
+
+        if (gesture == ToolGesture.Hold)
+        {
+            if (!wasHeld || at != atBefore) _sounds.Add(SoundId.ForgeHammer);
+            Give(i, _power * deltaTime * (0.23f + _levels[i] * 0.018f));
+            return true;
+        }
+
+        if (_elapsed < tool.Next) return false;
+
+        tool.Next = _elapsed + (mode == "mash" ? 0.29f : 0.40f);
+        bool strong = mode == "beat" && BeatReady;
+        _swing[i] = 0f;
+        float amount = _power * (strong ? 0.30f : mode == "mash" ? 0.115f : 0.225f) * (1f + _levels[i] * 0.065f) * (focus && i == 0 ? 1.5f : 1f);
+        Give(i, amount);
+        _sounds.Add(SoundId.ForgeHammer);
+        _cues.Add(RuleCue.Act(i));
+        if (strong) _cues.Add(RuleCue.Shake(0.08f, 0.15f));
+        _sparks.Add(new Spark { X = _sx[i], Z = DepthCenter - _sy[i], Count = strong ? 14 : 8, Strong = strong });
+        return true;
     }
 
     public WorldPosition GetActor(int index)
@@ -510,19 +522,20 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
 
     public void GetMarkers(List<RuleMarker> markers)
     {
-        Pads(out float x0, out float y0, out float x1, out float y1);
-        Near(out bool near0, out bool near1);
+        if (!Playing) return;
 
-        int lead;
-        if (_mode == 0) lead = _phase == Phase.Strike || _phase == Phase.Flip ? 0 : 1;
-        else if (_mode == 1) lead = _phase == Phase.Dip ? 1 : 0;
-        else lead = Patterns[_mode][_beats];
-
-        markers.Add(new RuleMarker { Position = new WorldPosition(x0, 0f, DepthCenter - y0), Radius = PadRadius, Player = 0, Active = lead == 0 && near0 });
-        markers.Add(new RuleMarker { Position = new WorldPosition(x1, 0f, DepthCenter - y1), Radius = PadRadius, Player = 1, Active = lead == 1 && near1 });
+        for (int i = 0; i < 2; i++)
+        {
+            if (_phase == Phase.Turn)
+            {
+                markers.Add(new RuleMarker { Position = new WorldPosition(_hx[i], 0f, DepthCenter - _hy[i]), Radius = HandleReach * 0.8f, Player = i, Active = AtHandle(i) });
+            }
+            else
+            {
+                markers.Add(new RuleMarker { Position = new WorldPosition(_sx[i], 0f, DepthCenter - _sy[i]), Radius = Reach(i) * 0.8f, Player = i, Active = OnRing(i) });
+            }
+        }
     }
-
-    // ---- 효과음 ----
 
     public void DrainSounds(List<string> sounds)
     {
@@ -538,280 +551,102 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         _cues.Clear();
     }
 
-    // ---- 3D 오브젝트 ----
-
-    private void AddEffect(bool steam, float x, float y, float z, float side)
-    {
-        _effects.Add(new Effect { Steam = steam, X = x, Y = y, Z = z, Side = side, Age = 0f, Sparks = 10 });
-    }
-
     private static void Add(List<RuleVisual> visuals, string model, float x, float y, float z, float scale = 1f, float yaw = 0f, float pitch = 0f)
     {
         visuals.Add(new RuleVisual { Model = model, Position = new WorldPosition(x, y, z), Scale = scale, Yaw = yaw, Pitch = pitch });
     }
 
+    private const float Rad = 57.29578f;
+
     public void GetVisuals(List<RuleVisual> visuals)
     {
-        // 작업대마다 화로와 물통. 지금 작업대 화로는 2P가 달구는 동안 불이 커진다.
-        for (int station = 0; station < Stations.Length; station++)
+        // 가운데 돌아가는 모루판과 그 위 모루, 칼날
+        float yaw = _angle * Rad;
+        Add(visuals, "forge_plate", 0f, 0f, DepthCenter, 1f, yaw);
+        Add(visuals, "ov_anvil", 0f, 0.12f, DepthCenter, 0.82f, yaw + 90f);
+        float total = (_progress[0] + _progress[1]) * 0.5f;
+        string blade = _flash > 0f ? "forge_blade_done" : total < 0.25f ? "forge_blade_cold" : total < 0.55f ? "forge_blade_warm" : total < 0.85f ? "forge_blade_hot" : "forge_blade_gold";
+        Add(visuals, blade, 0f, 0.98f, DepthCenter, 0.9f, yaw);
+
+        // 판 표식: 타격 자리 각도에서 남은 회전만큼 비켜 있다가, 맞으면 타격 자리와 나란해진다.
+        float gap = Gap;
+        bool aligned = Math.Abs(gap) <= _tolerance;
+        for (int i = 0; i < 2; i++)
         {
-            float sx = Stations[station];
-            Add(visuals, "forge_hearth", sx + HearthPadX, 0f, HearthZ);
-            Add(visuals, "forge_bath", sx + BathPadX, 0f, BathZ);
-            bool roaring = station == _target && (_heating || _phase == Phase.Overheat);
-            float flicker = 1f + 0.09f * (float)Math.Sin(_time * 11f + station * 2.1f);
-            Add(visuals, "forge_flame", sx + HearthPadX, 0.62f, HearthZ - 0.08f, (roaring ? 1.3f : 0.65f) * flicker, _time * 40f % 360f);
-            // 화로 불빛: 달굴수록 밝다.
-            Add(visuals, "@light_fire", sx + HearthPadX, 1.1f, HearthZ - 0.6f, (roaring ? 3.2f : 1.4f) * flicker);
+            float a = _marks[i] - gap;
+            float mx = (float)Math.Cos(a) * (PlateRadius - 0.12f);
+            float my = (float)Math.Sin(a) * (PlateRadius - 0.12f);
+            Add(visuals, i == 0 ? "forge_plate_mark_sword" : "forge_plate_mark_wand", mx, 0.16f, DepthCenter - my, aligned ? 1.25f : 1f, a * Rad);
         }
 
-        // 완성한 칼날 거치대
-        Add(visuals, "forge_rack", RackX, 0f, RackZ);
-        for (int i = 0; i < Complete && i < 3; i++) Add(visuals, "forge_blade_done", RackX - 0.5f + i * 0.5f, 0.16f, RackZ);
-
-        float x = Stations[_target];
-        // 다음 작업대 안내: 새 작업대 위에 큰 표시가 내려앉는다.
-        if (_guide > 0f)
+        // 손잡이(돌리는 동안 회전)
+        for (int i = 0; i < 2; i++)
         {
-            float k = _guide / GuideTime;
-            Add(visuals, "forge_mark", x, AnvilTop + 0.4f + k * 1.4f, AnvilZ, 1.6f + k, _time * 200f % 360f);
+            float spin = _phase == Phase.Turn ? _crank * Rad * 3f : 0f;
+            float side = i == 0 ? -1f : 1f;
+            Add(visuals, "forge_crank", _hx[i] + side * CrankOffset, 0f, DepthCenter - _hy[i], 1f, spin);
         }
 
-        BladeVisual(visuals, x);
-        MarkVisual(visuals, x);
-        GaugeVisual(visuals, x);
-        RingVisual(visuals);
-        EffectVisuals(visuals);
-    }
-
-    private string BladeModel()
-    {
-        if (_mode == 0)
+        // 타격 자리 둘레 진행 점(채운 만큼 켜짐)
+        if (_phase == Phase.Strike && Playing)
         {
-            if (_phase == Phase.Overheat) return "forge_blade_over";
-            if (_phase == Phase.Strike || _phase == Phase.Flip) return "forge_blade_gold";
-            if (_phase == Phase.Quench) return "forge_blade_hot";
-            HeatBand(out float low, out float high);
-            if (_heat > high) return "forge_blade_over";
-            if (_heat >= low) return "forge_blade_gold";
-            return _heat < 0.22f ? "forge_blade_cold" : "forge_blade_warm";
-        }
-
-        if (_mode == 1) return _phase == Phase.Dip ? "forge_blade_gold" : _pressure > 0.5f ? "forge_blade_hot" : "forge_blade_warm";
-        return _beats == 0 ? "forge_blade_hot" : "forge_blade_gold";
-    }
-
-    // 칼날: 보통은 모루 위, 담금질 차례에는 물통 위에 떠 있다. 한쪽을 치면 뒤집힌다.
-    private void BladeVisual(List<RuleVisual> visuals, float x)
-    {
-        string model = BladeModel();
-        float bob = (float)Math.Sin(_time * 4f) * 0.06f;
-        if (_mode == 0 && _phase == Phase.Quench)
-        {
-            Add(visuals, model, x + BathPadX, 0.95f + bob, BathZ, 1f, _time * 30f % 360f);
-            return;
-        }
-
-        float yaw = _mode == 0 && _beats == 1 ? 180f : 0f;
-        if (_phase == Phase.Flip) yaw = 180f * (1f - _flip / FlipTime);
-        float lift = _phase == Phase.Flip ? (float)Math.Sin(Math.PI * (1f - _flip / FlipTime)) * 0.35f : 0f;
-        Add(visuals, model, x, AnvilTop + 0.01f + lift, AnvilZ, 1f, yaw);
-    }
-
-    // 칠 자리 위의 금색 표시. 1P가 칠 끝(공명은 2P가 칠 가운데)
-    private void MarkVisual(List<RuleVisual> visuals, float x)
-    {
-        float bob = (float)Math.Sin(_time * 5f) * 0.08f;
-        float markX;
-        float scale = 1f;
-        if (_mode == 0)
-        {
-            if (_phase != Phase.Heat && _phase != Phase.Overheat && _phase != Phase.Strike) return;
-            markX = x + StrikeSide() * BladeReach;
-            if (_phase == Phase.Strike) scale = 1.35f + (float)Math.Sin(_time * 14f) * 0.1f;
-        }
-        else if (_mode == 2)
-        {
-            markX = Patterns[_mode][_beats] == 0 ? x + StrikeSide() * BladeReach : x;
-            if (_windowLeft > 0f) scale = 1.3f;
-        }
-        else
-        {
-            return;
-        }
-
-        Add(visuals, "forge_mark", markX, AnvilTop + 0.3f + bob, AnvilZ, scale, _time * 90f % 360f);
-    }
-
-    // 열기 게이지(대장간) 또는 압력 게이지(함께 담금질). 아래부터 칸이 차고, 금빛 칸이 목표
-    private void GaugeVisual(List<RuleVisual> visuals, float x)
-    {
-        float value;
-        float low;
-        float high;
-        float gx;
-        float gz;
-        bool over = false;
-        if (_mode == 0)
-        {
-            if (_phase != Phase.Heat && _phase != Phase.Overheat && _phase != Phase.Strike) return;
-            value = _heat;
-            HeatBand(out low, out high);
-            over = _phase == Phase.Overheat;
-            gx = x + HearthPadX + 0.82f;
-            gz = DepthCenter - HearthPadZ;
-        }
-        else if (_mode == 1)
-        {
-            value = _phase == Phase.Dip ? 1f : _pressure;
-            low = 0.92f;
-            high = 1.01f;
-            Pads(out float x0, out float y0, out _, out _);
-            gx = x0 - 0.75f;
-            gz = DepthCenter - y0;
-        }
-        else
-        {
-            return;
-        }
-
-        for (int k = 0; k < GaugeCells; k++)
-        {
-            float v = (k + 0.5f) / GaugeCells;
-            bool band = v >= low && v <= high;
-            bool filled = v <= value;
-            string model = over ? (filled ? "forge_seg_over" : "forge_seg_off")
-                : filled ? (band ? "forge_seg_bandon" : v > high ? "forge_seg_over" : "forge_seg_heat")
-                : band ? "forge_seg_band" : "forge_seg_off";
-            Add(visuals, model, gx, 0.2f + k * 0.13f, gz);
-        }
-    }
-
-    // 제한 시간이 있는 차례: 해야 할 사람의 자리 둘레 점이 남은 시간만큼 켜져 있다.
-    private void RingVisual(List<RuleVisual> visuals)
-    {
-        if (_windowLeft <= 0f) return;
-
-        Pads(out float x0, out float y0, out float x1, out float y1);
-        float length;
-        bool first;
-        switch (_phase)
-        {
-            case Phase.Strike: length = _hotWindow; first = true; break;
-            case Phase.Quench: length = _waterWindow; first = false; break;
-            case Phase.Dip: length = _clampWindow; first = false; break;
-            case Phase.Echo: length = _echoWindow; first = Patterns[_mode][_beats] == 0; break;
-            default: return;
-        }
-
-        float px = first ? x0 : x1;
-        float pz = DepthCenter - (first ? y0 : y1);
-        int lit = (int)Math.Ceiling(_windowLeft / Math.Max(0.01f, length) * RingDots);
-        for (int i = 0; i < RingDots; i++)
-        {
-            double angle = Math.PI * 2 * i / RingDots;
-            Add(visuals, i < lit ? "forge_dot_on" : "forge_dot_off",
-                px + (float)Math.Sin(angle) * RingRadius, 0.04f, pz + (float)Math.Cos(angle) * RingRadius);
-        }
-    }
-
-    // 망치·불티(치기), 김(담금질), 연기(과열)
-    private void EffectVisuals(List<RuleVisual> visuals)
-    {
-        for (int i = 0; i < _effects.Count; i++)
-        {
-            Effect effect = _effects[i];
-            float t = effect.Age;
-            if (effect.Steam)
+            for (int i = 0; i < 2; i++)
             {
-                for (int k = 0; k < 6; k++)
+                float cx = _sx[i];
+                float cz = DepthCenter - _sy[i];
+                int lit = (int)Math.Floor(_progress[i] * ProgressDots + 1e-4f);
+                for (int k = 0; k < ProgressDots; k++)
                 {
-                    float rise = t * (1.2f + (k % 3) * 0.3f);
-                    float grow = (0.8f + t * 1.8f) * (1f - t / SteamEffect * 0.6f);
-                    Add(visuals, "forge_steam", effect.X + (k - 2.5f) * 0.16f, effect.Y + rise, effect.Z + (k % 2 == 0 ? 0.1f : -0.1f), grow, k * 50f);
+                    double a = Math.PI * 2 * k / ProgressDots;
+                    Add(visuals, k < lit ? "forge_dot_on" : "forge_dot_off", cx + (float)Math.Sin(a) * 0.78f, 0.03f, cz + (float)Math.Cos(a) * 0.78f);
                 }
-                continue;
-            }
-
-            float side = effect.Side == 0f ? 1f : effect.Side;
-            if (t < 0.32f)
-            {
-                float swing = t < 0.1f ? 15f + 80f * t / 0.1f : 95f;
-                Add(visuals, "forge_hammer", effect.X + side * 0.5f, effect.Y, effect.Z, 0.55f, 90f, -side * swing);
-            }
-
-            int sparks = Math.Max(1, effect.Sparks);
-            for (int k = 0; k < sparks; k++)
-            {
-                double angle = k * (Math.PI * 2 / sparks) + 0.3;
-                float up = 2.2f + (k % 3) * 0.5f;
-                float sx = effect.X + (float)Math.Cos(angle) * 1.6f * t;
-                float sy = effect.Y + up * t - 4.9f * t * t;
-                float sz = effect.Z + (float)Math.Sin(angle) * 1.0f * t;
-                Add(visuals, "forge_spark", sx, Math.Max(0f, sy), sz, Math.Max(0.2f, 1f - t * 1.6f));
             }
         }
 
-        if (_mode == 0 && _phase == Phase.Overheat)
+        // 모루판 불빛과 앞 왼쪽 화로
+        float flicker = 0.85f + 0.15f * (float)Math.Sin(_elapsed * 13f);
+        Add(visuals, "@light_fire", 0f, 2.2f, DepthCenter, (_combo > 0f ? 3.4f : 2.2f) * flicker);
+        float hz = DepthCenter - HearthY;
+        Add(visuals, "forge_hearth", HearthX, 0f, hz, 0.8f);
+        Add(visuals, "forge_flame", HearthX, 0.53f, hz - 0.05f, flicker, _elapsed * 40f % 360f);
+        Add(visuals, "@light_fire", HearthX, 1.4f, hz, 1.6f * flicker);
+
+        // 타격 불티
+        for (int s = 0; s < _sparks.Count; s++)
         {
-            float hx = Stations[_target] + HearthPadX;
-            for (int k = 0; k < 4; k++)
+            Spark spark = _sparks[s];
+            float t = spark.Age / 0.45f;
+            for (int k = 0; k < spark.Count; k++)
             {
-                float cycle = (_time * 0.9f + k * 0.25f) % 1f;
-                Add(visuals, "forge_smoke", hx + (k - 1.5f) * 0.12f, 1.2f + cycle * 1.4f, HearthZ - 0.1f, 0.6f + cycle * 1.4f, k * 70f);
+                double a = Math.PI * 2 * k / spark.Count + s;
+                float r = 0.2f + t * (spark.Strong ? 1.1f : 0.8f);
+                Add(visuals, "forge_spark", spark.X + (float)Math.Sin(a) * r, 0.4f + t * 0.6f - t * t * 0.7f, spark.Z + (float)Math.Cos(a) * r, 1f - t * 0.6f);
             }
         }
     }
 
-    // 지금 자리에 있어야 하는데 없는 사람에게 자리까지 화살표
+    // 가야 할 자리(손잡이 또는 타격 원)까지 화살표
     public void GetArrows(List<RuleArrow> arrows)
     {
-        if (_flash > 0f) return;
+        if (!Playing) return;
 
-        Pads(out float x0, out float y0, out float x1, out float y1);
-        Near(out bool near0, out bool near1);
-        bool need0;
-        bool need1;
-        switch (_phase)
+        for (int i = 0; i < 2; i++)
         {
-            case Phase.Heat:
-            case Phase.Overheat:
-            case Phase.Brace:
-            case Phase.Dip:
-                need0 = need1 = true;
-                break;
-            case Phase.Strike:
-            case Phase.Flip:
-                need0 = true;
-                need1 = false;
-                break;
-            case Phase.Quench:
-                need0 = false;
-                need1 = true;
-                break;
-            default:
-                need0 = Patterns[_mode][_beats] == 0;
-                need1 = !need0;
-                break;
+            bool turn = _phase == Phase.Turn;
+            if (turn ? AtHandle(i) : OnRing(i) || _progress[i] >= 1f) continue;
+            float tx = turn ? _hx[i] : _sx[i];
+            float ty = turn ? _hy[i] : _sy[i];
+            arrows.Add(new RuleArrow
+            {
+                From = new WorldPosition(_ax[i], 0.9f, DepthCenter - _ay[i]),
+                To = new WorldPosition(tx, 0.3f, DepthCenter - ty),
+                Player = i,
+                Ready = false
+            });
         }
-
-        if (need0 && !near0) arrows.Add(Arrow(0, x0, y0));
-        if (need1 && !near1) arrows.Add(Arrow(1, x1, y1));
-    }
-
-    private RuleArrow Arrow(int player, float padX, float padY)
-    {
-        return new RuleArrow
-        {
-            From = new WorldPosition(_ax[player], 0.12f, DepthCenter - _ay[player]),
-            To = new WorldPosition(padX, 0.12f, DepthCenter - padY),
-            Player = player,
-            Ready = false
-        };
     }
 
     public void GetHitboxes(List<RuleHitbox> hitboxes)
     {
     }
 }
-

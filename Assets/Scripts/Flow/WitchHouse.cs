@@ -23,8 +23,10 @@ public enum WitchTalkKind
 // 마녀의 회전 결계(보스). 프로토타입 HTML의 bossBattle을 옮겼다. GameFlowSystem이 소유한다.
 // - 제한시간 90초. 광산, 대장간, 지하 감옥 세 구역이 원형으로 놓이고 정면 구역 하나만 진행된다.
 // - 구역마다 2회, 총 6회를 완료하면 승리. 시간이 다 되면 패배.
-// - 한 구역에 오래 머물거나(11.5초, 대장간 17초) 완료가 나오면 마녀가 예고 후 아직 덜 깬 옆 구역으로 결계를 돌린다.
-// - 마녀는 최대 3번 저주를 걸어 한 플레이어를 그 구역의 프랍으로 바꾼다(강화 유지).
+// - 한 구역에 오래 머물거나(11.5초, 대장간 17초, 광차는 1회 성공 뒤 22초) 광차 밖 구역에서 완료가 나오면 마녀가 예고 후 아직 덜 깬 옆 구역으로 결계를 돌린다.
+//   지하 감옥 간수 야바위 중에는 돌지 않는다(IRuleForms.HoldsTurn).
+// - 마녀는 최대 3번 저주를 걸어 한 플레이어를 그 구역의 프랍으로 바꾼다(강화 유지). 구역 규칙은 지금 형태로 판정한다(새 시안).
+// - 세 구역을 다 깨면 「원래 모습으로!」(두 사람이 검과 지팡이로) → 「합동 공격!」 → 「결계 돌파!」
 // - 결계가 돌 때는 안개 속에 결계 전경이 보이고 마녀가 다음 구역을 가리킨다(FogCover, OverviewTime → GameFlowSystem의 WitchOverview).
 // 구역 규칙은 RunFlow의 칸 0~2에 있다. 상태가 바뀌면 이벤트로 알리고, 처리는 FlowEventHandler가 한다.
 public sealed class WitchHouse
@@ -40,12 +42,17 @@ public sealed class WitchHouse
     public const float TurnFogFull = 2.6f;
     // 전경을 보는 동안 남는 옅은 안개
     private const float TurnFogThin = 0.22f;
-    private const float FinaleDuration = 1.45f;
-    private const float CountDuration = 3f;
+    // HellDemoTransform3D.victoryTimeline
+    private const float FinaleDuration = 3.12f;
+    private const float FinaleBind = 0.88f;
+    private const float FinaleAttack = 1.6f;
+    private const float FinaleImpact = 2.05f;
+    // 새 구역 카운트다운 3 → 1을 1.2초에
+    private const float CountDuration = 1.2f;
     private const float CloseDuration = 0.9f;
     private const float TurnWarning = 1.82f;
-    // 한 구역에 머무는 최소 시간(개발 담당 지시 2026-12-06). 구역을 다 깨면 이보다 일찍 돈다.
-    private const float MinVisit = 20f;
+    // 저주는 구역에 들어와 1초 넘게 플레이한 뒤에만
+    private const float ClosePlayBeforeCurse = 1f;
     private const float CurseWarning = 1.76f;
     private const float CommandDuration = 1.22f;
     // 새 구역 카운트다운 처음에 안개가 걷히는 시간
@@ -106,10 +113,11 @@ public sealed class WitchHouse
 
     public bool IsActive => Phase != WitchPhase.Idle && Phase != WitchPhase.Won && Phase != WitchPhase.Lost;
 
-    // 구역별 미션 번호를 무작위로 고른다. 프로토타입의 tasks 3종 중 하나
-    public int PickMode()
+    // 구역별 미션 번호를 무작위로 고른다.
+    // 새 시안 tasks: 광산 3종, 대장간 1종(펄펄 대장간), 지하 감옥 3종(PrisonRule은 순서만 다름)
+    public int PickMode(int sector)
     {
-        return _random.Next(3);
+        return sector == 1 ? 0 : _random.Next(3);
     }
 
     public void Begin()
@@ -195,16 +203,27 @@ public sealed class WitchHouse
     // 다음 회전까지 남은 시간(HUD 막대). 돌 곳이 없거나 진행 중이 아니면 -1
     public float NextTurnIn(RunFlow run)
     {
-        if (Phase != WitchPhase.Active || run == null || !AnyOtherUncleared(run)) return -1f;
-        return Math.Max(0f, VisitLimit(Sector) - _visitTime);
+        if (Phase != WitchPhase.Active || run == null || WardenRound(run) || !AnyOtherUncleared(run)) return -1f;
+        return Math.Max(0f, VisitLimit(run) - _visitTime);
     }
 
-    public float TurnSpan => VisitLimit(Sector);
+    public float TurnSpan(RunFlow run) => VisitLimit(run);
 
-    private static float VisitLimit(int sector)
+    // 새 시안 visitLimit: 대장간 17초, 나머지 11.5초. 광차 구역은 한 번 성공한 뒤 22초(이전의 최소 20초 지시는 새 시안으로 대체)
+    private float VisitLimit(RunFlow run)
     {
-        // 프로토타입은 17초(가운데)·11.5초였다. 최소 MinVisit초
-        return Math.Max(MinVisit, sector == 1 ? 17f : 11.5f);
+        if (Sector == 0)
+        {
+            IMinigameRule mine = run?.GetRule(0);
+            if (mine != null && mine.Complete == 1) return 22f;
+        }
+
+        return Sector == 1 ? 17f : 11.5f;
+    }
+
+    private bool WardenRound(RunFlow run)
+    {
+        return run.GetRule(Sector) is IRuleForms forms && forms.HoldsTurn;
     }
 
     private static bool IsCleared(RunFlow run, int sector)
@@ -240,7 +259,8 @@ public sealed class WitchHouse
         {
             bool won = _forced == MinigameResult.Success;
             _forced = MinigameResult.None;
-            Finish(won, flow);
+            if (won && Phase != WitchPhase.Finishing) EnterFinishing();
+            else if (!won) Finish(false, flow);
             return;
         }
 
@@ -250,7 +270,7 @@ public sealed class WitchHouse
         switch (Phase)
         {
             case WitchPhase.Finishing:
-                _endTime += deltaTime;
+                AdvanceFinale(deltaTime, flow);
                 if (_endTime >= FinaleDuration) Finish(true, flow);
                 return;
 
@@ -269,7 +289,7 @@ public sealed class WitchHouse
             case WitchPhase.Countdown:
                 _fogClearTime = Math.Min(FogClear, _fogClearTime + deltaTime);
                 _countdownLeft = Math.Max(0f, _countdownLeft - Math.Min(deltaTime, 0.5f));
-                int count = (int)Math.Ceiling(_countdownLeft);
+                int count = (int)Math.Ceiling(3f * _countdownLeft / CountDuration - 1e-4f);
                 if (count > 0 && count != _countShown)
                 {
                     _countShown = count;
@@ -346,22 +366,25 @@ public sealed class WitchHouse
             return;
         }
 
+        bool warden = WardenRound(run);
+        if (warden && _hasTalk && _talkKind == WitchTalkKind.Turn && _talkStep == 0) _hasTalk = false;
         if (_hasTalk && _talkKind == WitchTalkKind.Turn && _talkStep == 0)
         {
             if (_elapsed - _talkStart >= _talkDuration) StartTurn(run, flow);
             return;
         }
 
-        bool canTurn = AnyOtherUncleared(run);
-        bool dueForTurn = canTurn && _visitTime >= VisitLimit(Sector) - TurnWarning;
+        bool canTurn = !warden && AnyOtherUncleared(run);
+        float limit = VisitLimit(run);
+        bool dueForTurn = canTurn && _visitTime >= limit - TurnWarning;
 
         // 회전 예고 3초 전부터 1초마다 째깍
-        int count = canTurn ? (int)Math.Ceiling(VisitLimit(Sector) - TurnWarning - _visitTime) : -1;
+        int count = canTurn ? (int)Math.Ceiling(limit - TurnWarning - _visitTime) : -1;
         if (count >= 1 && count <= 3 && count != _turnCount) Play(SoundId.Count);
         _turnCount = count;
         if (SpellReady(run) && (_spellCount == 0 || !dueForTurn)) Announce(WitchTalkKind.Curse, CurseWarning, Sector, flow);
-        // 한 번 성공하면 돌던 프로토타입 규칙도 최소 시간이 지난 뒤에만
-        else if (dueForTurn || canTurn && rule.Complete > _visitUnits && _visitTime >= MinVisit - TurnWarning) AnnounceTurn(run, TurnWarning, flow);
+        // 광차 밖 구역은 한 번 성공하면 바로 돈다(새 시안)
+        else if (dueForTurn || canTurn && Sector != 0 && rule.Complete > _visitUnits) AnnounceTurn(run, TurnWarning, flow);
     }
 
     private bool AnyOtherUncleared(RunFlow run)
@@ -468,7 +491,35 @@ public sealed class WitchHouse
     private void EnterFinishing()
     {
         Phase = WitchPhase.Finishing;
+        _hasTalk = false;
+        _endTime = 0f;
         Play(SoundId.WardBreak);
+        Main.Instance.UI.Feed.ShowBanner("원래 모습으로!", BannerTone.Good, FinaleAttack);
+    }
+
+    // 마지막 연출: 0.88초에 두 사람이 원래 모습(검·지팡이, 강화 유지)으로, 1.6초 합동 공격, 2.05초 결계 돌파
+    private void AdvanceFinale(float deltaTime, GameFlowSystem flow)
+    {
+        float before = _endTime;
+        _endTime = Math.Min(FinaleDuration, _endTime + deltaTime);
+        if (before < FinaleBind && _endTime >= FinaleBind)
+        {
+            Play(SoundId.Note(2));
+            flow.Enqueue(new WitchFinaleBoundEvent());
+        }
+
+        if (before < FinaleAttack && _endTime >= FinaleAttack)
+        {
+            Play(SoundId.Spell);
+            Main.Instance.UI.Feed.ShowBanner("합동 공격!", BannerTone.Good, FinaleImpact - FinaleAttack);
+        }
+
+        if (before < FinaleImpact && _endTime >= FinaleImpact)
+        {
+            Play(SoundId.Hit);
+            Main.Instance.UI.Feed.ShowBanner("결계 돌파!", BannerTone.Good, FinaleDuration - FinaleImpact + 0.6f);
+            Main.Instance.UI.Feed.Flash(1f, 0.86f, 0.45f, 0.55f, 0.5f);
+        }
     }
 
     private void StartClosing(RunFlow run, GameFlowSystem flow)
@@ -487,7 +538,7 @@ public sealed class WitchHouse
 
     private bool SpellReady(RunFlow run)
     {
-        if (_spellCount >= 3 || IsCleared(run, Sector) || TimeLeft <= CurseWarning + SpellDuration) return false;
+        if (_visitTime < ClosePlayBeforeCurse || _spellCount >= 3 || IsCleared(run, Sector) || TimeLeft <= CurseWarning + SpellDuration) return false;
 
         float activeTime = Duration - TimeLeft;
         int done = TotalDone(run);
@@ -503,43 +554,19 @@ public sealed class WitchHouse
         Command(flow);
 
         int player = _random.Next(2);
-        string form = PickCurseForm(Sector, player, formIds);
-        if (form == null)
-        {
-            player = 1 - player;
-            form = PickCurseForm(Sector, player, formIds);
-        }
+        string form = FormCatalog.PickRandomForm(Sector, formIds, _random, ref player);
 
         _spellActive = form != null;
         if (_spellActive) Play(SoundId.WitchCurse);
         _spellPlayer = player;
         _spellForm = form;
         _spellTime = SpellStart;
-        _visitTime = Math.Min(_visitTime, VisitLimit(Sector) - 4.5f);
+        IMinigameRule rule = run.GetRule(Sector);
+        _visitUnits = rule != null ? rule.Complete : 0;
+        _visitTime = Math.Min(_visitTime, VisitLimit(run) - 4.5f);
         _spellCount++;
         _lastSpellAt = Duration - TimeLeft;
         _nextSpellAt = _lastSpellAt + 18f + (float)_random.NextDouble() * 5f;
-    }
-
-    private string PickCurseForm(int room, int player, string[] formIds)
-    {
-        FormDefinition[] props = FormCatalog.RoomProps[room];
-        int count = 0;
-        for (int i = 0; i < props.Length; i++)
-        {
-            if (FormCatalog.CanCurseInto(props[i], player, formIds)) count++;
-        }
-
-        if (count == 0) return null;
-
-        int pick = _random.Next(count);
-        for (int i = 0; i < props.Length; i++)
-        {
-            if (!FormCatalog.CanCurseInto(props[i], player, formIds)) continue;
-            if (pick-- == 0) return props[i].Id;
-        }
-
-        return null;
     }
 
     private void AdvanceSpell(float deltaTime, GameFlowSystem flow)

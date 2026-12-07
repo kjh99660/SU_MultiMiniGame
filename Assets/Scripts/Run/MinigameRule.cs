@@ -258,3 +258,11 @@ public static class RuleMath
         return forms[index];
     }
 }
+
+// 진행 중에 형태가 바뀔 수 있는 규칙(마녀의 회전 결계: 저주, 마지막 「원래 모습으로!」). 바뀐 플레이어의 도구 입력 상태는 새로 시작한다.
+public interface IRuleForms
+{
+    void SetForms(string[] formIds);
+    // 결계가 돌면 안 되는 순간(지하 감옥 간수 야바위 등)
+    bool HoldsTurn { get; }
+}

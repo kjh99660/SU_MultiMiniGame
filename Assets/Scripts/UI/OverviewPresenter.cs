@@ -3,6 +3,7 @@ using System;
 // 결계 전경 화면. 매 프레임 Flow의 WitchOverview와 WitchHouse를 읽어 OverviewModel을 만든다.
 public sealed class OverviewPresenter : IPresenter
 {
+    private static readonly string[] WardTitles = { "마녀의 결계", "마녀의 반격", "마녀의 격노" };
     private static readonly string[] Names = { "광산", "대장간", "지하 감옥" };
     private static readonly string[] Icons = { "cart", "forge", "prison" };
 
@@ -72,8 +73,9 @@ public sealed class OverviewPresenter : IPresenter
         else
         {
             int to = overview.TurnTo >= 0 && overview.TurnTo < Names.Length ? overview.TurnTo : pointed;
-            model.Title = "결계 회전!";
-            model.Subtitle = "마녀가 다음 구역을 가리켜요 · " + Names[to];
+            // 새 시안: 깬 구역 수에 따라 마녀의 결계 → 마녀의 반격 → 마녀의 격노
+            model.Title = cleared < WardTitles.Length ? WardTitles[cleared] : "결계 붕괴";
+            model.Subtitle = "결계 회전 · 마녀가 다음 구역을 가리켜요 · " + Names[to];
             model.Time = "남은 시간 <color=#FFD84A>" + witch.TimeLeft.ToString("0.0") + "초</color>";
         }
 
