@@ -6,6 +6,11 @@ using UnityEngine;
 public sealed class GameRunHelper
 {
     // 맵 번호 순서의 Resources 경로. 0 광산, 1 대장간, 2 지하 감옥, 3 아케이드 관문(ArcadeFlow.StageRoom), 4 아케이드 최종전(ArcadeFlow.BossRoom)
+    // 맵 프리팹에 하늘(MinigameStage.Sky)이 비어 있을 때 쓰는 하늘. RoomPaths와 같은 순서
+    // 광산: 자수정 빛 보라 심연, 대장간: 아래에서 불씨가 올라오는 붉은 밤, 지하 감옥·마녀: 달빛 푸른 안개
+    private static readonly string[] DefaultSkies = { "sky_mine", "sky_forge", "sky_prison", "sky_mine", "sky_prison" };
+    public const string OverviewSky = "sky_prison";
+
     private static readonly string[] RoomPaths =
     {
         "Minigames/Minigame1",
@@ -84,7 +89,8 @@ public sealed class GameRunHelper
             IsValid = true,
             Name = string.IsNullOrEmpty(stage.DisplayName) ? stage.name : stage.DisplayName,
             View = stage.View,
-            Origin = new WorldPosition(origin.x, origin.y, origin.z)
+            Origin = new WorldPosition(origin.x, origin.y, origin.z),
+            Sky = !string.IsNullOrEmpty(stage.Sky) ? stage.Sky : room < DefaultSkies.Length ? DefaultSkies[room] : null
         };
     }
 

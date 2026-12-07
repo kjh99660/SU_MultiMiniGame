@@ -13,7 +13,7 @@ using System.Collections.Generic;
 // - 정차: 마지막 구간(18)에 들어오면 화살표 선로에 맞추고 둘 다 S·↓를 0.65초 누르고 있어야 정차선에서 멈춘다. 못 멈추면 체력 -1
 // - 방: 코스 432, 체력 5, 88초. 결계 구역(trial): 짧은 코스(43)를 목표 횟수만큼, 체력 3, 전 선로 틈을 도약으로 넘고 정차해야 1회
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 그린다.
-public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues, IRuleHud, IRuleForms
+public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues, IRuleHud, IRuleForms, IRuleCamera
 {
     private const float GapRadius = 2.07f;
     private const float JumpLanding = 0.55f;
@@ -40,7 +40,12 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     // 화면 배치(임시값)
     private const float LaneSpacing = 1.5f;
     private const float CartZ = -2.4f;
-    private const float AheadScale = 0.2f;
+    // 남은 거리 1을 화면 0.5로 그린다(시안은 1:1, 선로 폭 2.98 → 우리 1.5라 절반). 0.2였을 때는 위험물이 느리게 다가와 속도감이 없었다.
+    private const float AheadScale = 0.5f;
+    // 선로·장식을 그리는 앞쪽 끝(시안 cameraFar 76 × 0.5)
+    private const float ViewFar = 36f;
+    // 시안 카메라 값에 곱하는 배율(시안 선로 폭 2.98 → 1.5)
+    private const float CameraScale = 0.5f;
     private const float ModelScale = 0.55f;
     // 유령 해골(수문장)은 다른 적보다 크게 그린다. 판정 범위는 그대로
     private const float GateScale = 1.5f;
@@ -51,7 +56,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float WheelX = 0.844f;
     private const float WheelY = 0.288f;
     private const float WheelZ = 0.668f;
-    private const float DecorSpacing = 4.2f;
+    private const float DecorSpacing = 2.6f;
     private const float DecorX = 3.6f;
     private static readonly string[] BoulderModels = { "runaway_boulder", "runaway_boulder_2", "runaway_boulder_3" };
     private const float BurstTime = 0.35f;
@@ -409,6 +414,44 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     public string Sword => "1P   WASD 2P와 같은 방향  ·  SPACE " + FormTools.CartAction(_ids[0]) + "  ·  SPACE+ENTER 함께 도약";
     public string Wand => "2P   방향키 1P와 같은 방향  ·  ENTER " + FormTools.CartAction(_ids[1]) + "  ·  SPACE+ENTER 함께 도약";
 
+    // 광차 뒤에서 따라가는 카메라(방만. 결계 구역은 위에서 내려다보는 기본 카메라).
+    // 시안 cameraFor(뒤 5.42·높이 3.76) × 0.5는 너무 낮아 탄 사람에 앞이 가렸다(피드백). 뒤 3.6·높이 3.6에서 앞 5를 내려다본다(약 22도).
+    // 빠를수록 시야각이 2.4도까지 넓어진다(rush). 탑승·결과 때는 더 높이 들어 올린다(park). 시안의 출렁임(bounce)은 흔들림이 많아 뺐다.
+    private const float ChaseHeight = 3.6f;
+    private const float ChaseBack = 3.6f;
+    private const float ChaseLook = 5f;
+    private bool Riding => _phase == Phase.Rails || _phase == Phase.Ambush || _phase == Phase.Braking;
+    private float _park = 1f;
+
+    public bool OverridePose => !_trial;
+
+    public WorldPosition Eye
+    {
+        get
+        {
+            float x = LaneX(_lane);
+            float park = Ease(_park);
+            float ex = Lerp(x * 0.85f, RuleMath.Clamp(x * 0.9f - 1f, -1.25f, 1.25f), park);
+            float ey = Lerp(ChaseHeight, 5f, park) + _jump * JumpHeight * 0.28f;
+            float ez = Lerp(-ChaseBack, -5.2f, park);
+            return new WorldPosition(ex, ey, CartZ + ez);
+        }
+    }
+
+    public WorldPosition Target
+    {
+        get
+        {
+            float x = LaneX(_lane);
+            float park = Ease(_park);
+            return new WorldPosition(Lerp(x * 0.85f, x * 0.79f, park), 0.4f, CartZ + Lerp(ChaseLook, 1.4f, park));
+        }
+    }
+
+    public float Fov => Lerp(52f + (Riding ? RuleMath.Clamp01(_speed / _max) * 2.4f : 0f), 50f, Ease(_park));
+
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
     public float Wheels => _phase == Phase.Rails || _phase == Phase.Ambush || _phase == Phase.Braking ? _speed / _max : 0f;
 
     public void DrainSounds(List<string> sounds)
@@ -690,7 +733,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
         _shake = ShakeTime;
         _sounds.Add(SoundId.CartHit);
-        _cues.Add(RuleCue.Shake(0.18f, 0.3f));
+        // 프로토타입: 맞으면 카메라가 뒤로 밀리며 들린다(recoil = hit³)
+        _cues.Add(RuleCue.Kick(CameraScale));
         _cues.Add(RuleCue.Flash(1f, 0.2f, 0.2f, 0.3f, 0.2f));
         _cues.Add(RuleCue.Hurt(0));
         _cues.Add(RuleCue.Hurt(1));
@@ -700,6 +744,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     public MinigameResult Tick(float deltaTime, PlayerInput p1, PlayerInput p2)
     {
         _clock += deltaTime;
+        // 탑승·결과 때 카메라를 들어 올리고(0.96초), 달릴 때 광차 뒤로 내린다.
+        bool parked = _phase == Phase.Boarding || _phase == Phase.Resolving || _phase == Phase.Won || _phase == Phase.Lost;
+        _park = MoveToward(_park, parked ? 1f : 0f, deltaTime / 0.96f);
         if (_trial && Complete >= Needed) return MinigameResult.Success;
         if (_phase == Phase.Won) return MinigameResult.Success;
         if (_phase == Phase.Lost) return MinigameResult.Failure;
@@ -1137,7 +1184,6 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
                     swipe.TargetId = hits[0].Id;
                     swipe.Connected = true;
                     _cues.Add(RuleCue.Banner("망치 충격파 · 가속!", BannerTone.Good, 0.7f));
-                    _cues.Add(RuleCue.Shake(0.12f, 0.2f));
                 }
 
                 for (int i = 0; i < hits.Count; i++) Impact(hits[i], 0, form);
@@ -1748,7 +1794,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         get
         {
             float hop = _hopTime > 0f ? (float)Math.Sin(Math.PI * (1f - _hopTime / HopDuration)) * HopHeight : 0f;
-            return _jump * JumpHeight + hop;
+            return _jump * JumpHeight + hop + 0.21f * CameraScale * Recoil;
         }
     }
 
@@ -1813,7 +1859,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         if (offset < 0f) offset += RailLength;
         for (int lane = 0; lane < 3; lane++)
         {
-            for (float z = -4.2f + offset; z < 4.4f; z += RailLength) Add(visuals, "runaway_rail", LaneX(lane), 0.03f, z);
+            for (float z = -4.2f + offset; z < ViewFar; z += RailLength) Add(visuals, "runaway_rail", LaneX(lane), 0.03f, z);
         }
 
         Decor(visuals);
@@ -1990,11 +2036,11 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         float over = _speed - _cruise - 0.6f;
         if (over <= 0f) return;
 
-        int count = Math.Min(8, 3 + (int)(over * 2f));
+        int count = Math.Min(14, 5 + (int)(over * 3f));
         float travelled = _distance * AheadScale * 1.7f;
         for (int k = 0; k < count; k++)
         {
-            float z = 4.4f - ((travelled + k * 1.37f) % 8.6f);
+            float z = CartZ + 22f - ((travelled + k * 1.83f) % 24f);
             float side = k % 2 == 0 ? -1f : 1f;
             float x = side * (2.35f + (k * 0.37f) % 0.6f);
             Add(visuals, "fx_streak", x, 0.35f + (k % 3) * 0.3f, z, 1f + over * 0.15f);
@@ -2038,7 +2084,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         for (int k = 0; ; k++)
         {
             float z = -4.2f + offset + k * DecorSpacing;
-            if (z > 6f) break;
+            if (z > ViewFar) break;
             Add(visuals, "mine_timber", -DecorX, 0f, z, 0.36f, -90f);
             Add(visuals, "mine_timber", DecorX, 0f, z, 0.36f, 90f);
             float mid = z + DecorSpacing * 0.5f;
@@ -2057,7 +2103,9 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         _crashes.Add(new Crash { Model = model, Lane = lane, Side = side });
     }
 
-    private float Shake => _shake > 0f ? (float)Math.Sin(_shake * 70f) * 0.12f * (_shake / ShakeTime) : 0f;
+    // 좌우로 떨던 흔들림은 없앴다(너무 흔들린다는 피드백). 대신 맞으면 광차가 살짝 들린다(Lift의 Recoil).
+    private float Shake => 0f;
+    private float Recoil => _shake > 0f ? (float)Math.Pow(_shake / ShakeTime, 3) : 0f;
 
     private static float ModelSize(string model)
     {

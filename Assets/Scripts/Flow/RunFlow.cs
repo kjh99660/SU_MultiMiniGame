@@ -7,6 +7,8 @@ public struct StageInfo
     public string Name;
     public CameraViewType View;
     public WorldPosition Origin;
+    // 하늘 이름(Resources/Sky)
+    public string Sky;
 }
 
 // 캠페인 진행 상태와 미니게임 칸. GameFlowSystem이 소유한다.

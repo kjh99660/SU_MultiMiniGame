@@ -44,7 +44,6 @@ public sealed class OverviewView : IUIView<OverviewModel>
             text.offsetMin = new Vector2(82f, 4f);
             text.offsetMax = new Vector2(-14f, -4f);
             _plateTexts[i] = UIBuild.Label(text, 34, UIBuild.Paper, TextAnchor.MiddleCenter, true);
-            _plateTexts[i].horizontalOverflow = HorizontalWrapMode.Overflow;
         }
 
         // 제목 띠(title_large, 아트 2026-12-07)

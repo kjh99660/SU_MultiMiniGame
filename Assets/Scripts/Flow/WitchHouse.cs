@@ -497,6 +497,17 @@ public sealed class WitchHouse
         Main.Instance.UI.Feed.ShowBanner("원래 모습으로!", BannerTone.Good, FinaleAttack);
     }
 
+    // 결계 돌파 때 카메라가 마녀 쪽으로 다가가는 정도(프로토타입 push: 0.14초부터 0.64초 동안 부드럽게)
+    public float FinalePush
+    {
+        get
+        {
+            if (Phase != WitchPhase.Finishing && Phase != WitchPhase.Won) return 0f;
+            float t = Math.Max(0f, Math.Min(1f, (_endTime - 0.14f) / 0.64f));
+            return t * t * (3f - 2f * t);
+        }
+    }
+
     // 마지막 연출: 0.88초에 두 사람이 원래 모습(검·지팡이, 강화 유지)으로, 1.6초 합동 공격, 2.05초 결계 돌파
     private void AdvanceFinale(float deltaTime, GameFlowSystem flow)
     {

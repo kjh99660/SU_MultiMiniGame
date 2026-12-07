@@ -12,7 +12,8 @@
 // - 방 시작: 소개 카드 → 3·2·1(1.2초) → 탑승!/시작!
 // - 방 성공: 두 플레이어 강화 +1(최대 3) → 승리 변신(무작위 한 명을 그 방의 프랍으로, 강화 유지) → 다음 방
 // - 방 패배(시간 초과 포함): 마녀가 방별 일정(FormCatalog.Failures)에서 바꿀 수 있는 첫 형태로 한 명을 바꾼다(강화 0) → 다음 방
-// - 마녀의 회전 결계: 지금 형태로 판정한다. 승리하면 원래 모습으로 → 아웃트로 → 처음부터 새 캠페인
+// - 시작: 인트로 컷씬(CutsceneFlow) → 첫 방
+// - 마녀의 회전 결계: 지금 형태로 판정한다. 승리하면 원래 모습으로 → 아웃트로 컷씬 → 인트로부터 새 캠페인
 // - 마녀의 회전 결계 패배: 패배 장면 → 「결계 재도전」(형태와 강화 유지) 또는 「처음부터 다시」(방별 패배 횟수 유지)
 //
 // 아케이드 흐름 (GameMode.Arcade, 진행 규칙은 ArcadeFlow)
@@ -50,13 +51,33 @@ public sealed class FlowEventHandler
             Run.StageIndex = 0;
             _flow.Arcade.Start(_flow.Random);
             _flow.Stages.Log("아케이드 원정 시작 · " + _flow.Arcade.Route[0].Name + " → " + _flow.Arcade.Route[1].Name + " → " + _flow.Arcade.Route[2].Name + " → 마녀의 역류");
-            BeginTransition();
+            BeginCutscene(CutsceneKind.Intro);
             return;
         }
 
         if (!e.KeepLosses) Run.ResetLosses();
         Run.StageIndex = 0;
-        BeginTransition();
+        // 프로토타입처럼 원정을 새로 시작할 때는 인트로부터(결계 패배 뒤 「처음부터 다시」는 인트로 없이 바로)
+        if (e.KeepLosses) BeginTransition();
+        else BeginCutscene(CutsceneKind.Intro);
+    }
+
+    // 인트로가 끝나면 첫 방(아케이드는 첫 관문)으로, 아웃트로가 끝나면 새 원정(인트로부터)으로
+    private void Handle(CutsceneFinishedEvent e)
+    {
+        if (_flow.Phase != GamePhase.Cutscene) return;
+
+        if (e.Kind == CutsceneKind.Intro)
+        {
+            BeginTransition();
+            return;
+        }
+
+        Main.Instance.Data.ResetPlayers();
+        Run.ResetLosses();
+        Run.StageIndex = 0;
+        if (_flow.Mode == GameMode.Arcade) _flow.Arcade.Start(_flow.Random);
+        BeginCutscene(CutsceneKind.Intro);
     }
 
     // 화면이 가려진 동안 이전 단계를 정리하고 다음 단계를 만든다.
@@ -75,7 +96,7 @@ public sealed class FlowEventHandler
 
             Main.Instance.Units.SpawnPlayers(0);
             Run.AddSlot(arcade.CreateRule(), stage);
-            Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+            Main.Instance.Camera.ShowSingle(stage.View, stage.Origin, stage.Sky);
             Main.Instance.Audio.PlayMusic(arcade.IsBoss ? MusicTrack.Battle : MusicTrack.Castle);
             return;
         }
@@ -87,7 +108,7 @@ public sealed class FlowEventHandler
             if (!SpawnSlot(Run.StageIndex, 0, 0, context, out StageInfo info)) return;
 
             Run.TimeLeft = Run.GetRule(0).Duration;
-            Main.Instance.Camera.ShowSingle(info.View, info.Origin);
+            Main.Instance.Camera.ShowSingle(info.View, info.Origin, info.Sky);
             ShowBrief((Run.StageIndex + 1) + "번째 방 · " + Run.TimeLeft.ToString("0") + "초 · SPACE 또는 ENTER로 시작", Run.GetRule(0), 8f);
             _flow.Stages.Log((Run.StageIndex + 1) + "번째 방: " + Run.GetRule(0).Name + " · " + Run.TimeLeft + "초");
             return;
@@ -102,7 +123,7 @@ public sealed class FlowEventHandler
         }
 
         StageInfo front = Run.GetStage(0);
-        Main.Instance.Camera.ShowSingle(front.View, front.Origin);
+        Main.Instance.Camera.ShowSingle(front.View, front.Origin, front.Sky);
         _flow.Stages.Log("마녀의 회전 결계: " + WitchHouse.Duration + "초 안에 구역마다 " + RunFlow.BossNeeded + "번씩 성공하기");
     }
 
@@ -221,10 +242,6 @@ public sealed class FlowEventHandler
 
                 RestartCampaign(true);
                 return;
-
-            case SequenceKind.Victory:
-                RestartCampaign(false);
-                return;
         }
     }
 
@@ -236,7 +253,7 @@ public sealed class FlowEventHandler
         Main.Instance.Input.ClearGameplay();
         Run.ActiveSlot = e.Sector;
         StageInfo stage = Run.GetStage(e.Sector);
-        Main.Instance.Camera.ShowSingle(stage.View, stage.Origin);
+        Main.Instance.Camera.ShowSingle(stage.View, stage.Origin, stage.Sky);
         ShowBrief("정면 구역 · " + RunFlow.StageNames[e.Sector], Run.GetRule(e.Sector), 3f);
         _flow.Stages.Log("정면 구역: " + RunFlow.StageNames[e.Sector] + " · " + _flow.Witch.Status(Run));
     }
@@ -285,14 +302,21 @@ public sealed class FlowEventHandler
         if (!_flow.IsPlaying || !Run.IsBoss) return;
 
         _flow.Stages.Log(e.Won ? "결계 돌파!" : "시간 초과. 결계 돌파 실패");
+        if (e.Won)
+        {
+            // 「결계 돌파!」 연출(WitchHouse 마지막)은 이미 끝났다. 아웃트로 컷씬으로
+            Main.Instance.Audio.Play(SoundId.Win);
+            BeginCutscene(CutsceneKind.Outro);
+            return;
+        }
+
         Main.Instance.Audio.Play(e.Won ? SoundId.Win : SoundId.Lose);
         Feed.HideIntro();
         Feed.ShowBanner(e.Won ? "결계 돌파!" : "시간 초과… 결계 돌파 실패", e.Won ? BannerTone.Good : BannerTone.Bad, 2.6f);
         if (e.Won) Feed.Flash(1f, 0.86f, 0.45f, 0.55f, 0.7f);
         else Feed.Flash(0.9f, 0.15f, 0.2f, 0.55f, 0.8f);
-        Main.Instance.Camera.Shake(e.Won ? 0.18f : 0.35f, 0.6f);
         if (!e.Won) Main.Instance.Units.SetMood(-1, FaceMood.Cry, 0f);
-        BeginSequence(e.Won ? SequenceKind.Victory : SequenceKind.Defeat);
+        BeginSequence(SequenceKind.Defeat);
     }
 
     // 아케이드: 다음 관문(재도전 포함)이나 최종전으로
@@ -316,7 +340,6 @@ public sealed class FlowEventHandler
             // 성공은 금빛, 실패는 붉은 번쩍임과 흔들림
             if (won) Feed.Flash(1f, 0.86f, 0.45f, 0.45f, 0.45f);
             else Feed.Flash(0.9f, 0.15f, 0.2f, 0.5f, 0.55f);
-            Main.Instance.Camera.Shake(won ? 0.12f : 0.3f, won ? 0.3f : 0.5f);
             Main.Instance.Units.Pulse(-1, !won);
             if (!won) Main.Instance.Units.SetMood(-1, FaceMood.Hurt, 1.2f);
         }
@@ -375,6 +398,20 @@ public sealed class FlowEventHandler
         {
             if (Run.GetRule(i) is IRuleForms rule) rule.SetForms(ids);
         }
+    }
+
+    // 게임플레이를 멈추고 인트로·아웃트로 컷씬을 재생한다. 끝나면 CutsceneFinished
+    private void BeginCutscene(CutsceneKind kind)
+    {
+        _flow.Witch.Stop();
+        _flow.Sequence.Stop();
+        Run.ActiveSlot = -1;
+        Feed.Clear();
+        Main.Instance.Input.ClearGameplay();
+        Main.Instance.Audio.PlayMusic(MusicTrack.Castle);
+        _flow.Phase = GamePhase.Cutscene;
+        _flow.Cutscene.Play(kind);
+        _flow.Stages.Log(kind == CutsceneKind.Intro ? "인트로" : "아웃트로");
     }
 
     // 게임플레이를 멈추고 연출을 재생한다. 이후는 SequenceBound, SequenceFinished 이벤트가 이어 간다.

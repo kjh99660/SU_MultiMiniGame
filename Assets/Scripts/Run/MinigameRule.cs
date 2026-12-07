@@ -137,7 +137,13 @@ public enum RuleCueKind
     Act,
     Duck,
     // 배경색 물들이기(구간 분위기). Amount가 세기(0이면 원래 색)
-    Tint
+    Tint,
+    // 카메라 떨림(대장간 단조 완성). Time이 길이
+    Shudder,
+    // 카메라 밀림(광차 피해)
+    Kick,
+    // 카메라 덜컹(아케이드 관문 hit). Amount 세기, R 진폭 배율, G가 1이면 위아래만
+    Jolt
 }
 
 public struct RuleCue
@@ -158,6 +164,22 @@ public struct RuleCue
     public static RuleCue Banner(string text, BannerTone tone, float time = 1.1f)
     {
         return new RuleCue { Kind = RuleCueKind.Banner, Text = text, Tone = tone, Time = time };
+    }
+
+    public static RuleCue Shudder(float time)
+    {
+        return new RuleCue { Kind = RuleCueKind.Shudder, Time = time };
+    }
+
+    // scale: 시안 카메라 대비 배율(광차 뒤따라가는 카메라 0.5)
+    public static RuleCue Kick(float scale = 1f)
+    {
+        return new RuleCue { Kind = RuleCueKind.Kick, Amount = scale };
+    }
+
+    public static RuleCue Jolt(float amount, float scale, bool vertical)
+    {
+        return new RuleCue { Kind = RuleCueKind.Jolt, Amount = amount, R = scale, G = vertical ? 1f : 0f };
     }
 
     public static RuleCue Shake(float amount, float time = 0.25f)
@@ -265,4 +287,14 @@ public interface IRuleForms
     void SetForms(string[] formIds);
     // 결계가 돌면 안 되는 순간(지하 감옥 간수 야바위 등)
     bool HoldsTurn { get; }
+}
+
+// 규칙이 매 프레임 정하는 카메라 자리(광차 방의 뒤따라가는 카메라). 입력을 받는 칸 규칙만 쓴다.
+// OverridePose가 true면 맵 기준점에서 Eye 자리에서 Target을 보고 시야각 Fov로 비춘다.
+public interface IRuleCamera
+{
+    bool OverridePose { get; }
+    WorldPosition Eye { get; }
+    WorldPosition Target { get; }
+    float Fov { get; }
 }

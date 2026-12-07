@@ -393,6 +393,8 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
             _sounds.Add(SoundId.ForgeQuench);
             _cues.Add(RuleCue.Banner(Complete >= Needed ? "완성!" : "단조 성공", BannerTone.Good, 0.9f));
             _cues.Add(RuleCue.Flash(1f, 0.85f, 0.5f, 0.3f, 0.25f));
+            // 프로토타입: 완성 번쩍임(0.46초) 동안 카메라가 위아래로 떨린다.
+            _cues.Add(RuleCue.Shudder(FlashTime));
             if (Complete >= Needed && _boss) return MinigameResult.Success;
         }
 
@@ -510,7 +512,6 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         Give(i, amount);
         _sounds.Add(SoundId.ForgeHammer);
         _cues.Add(RuleCue.Act(i));
-        if (strong) _cues.Add(RuleCue.Shake(0.08f, 0.15f));
         _sparks.Add(new Spark { X = _sx[i], Z = DepthCenter - _sy[i], Count = strong ? 14 : 8, Strong = strong });
         return true;
     }
@@ -568,15 +569,25 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         string blade = _flash > 0f ? "forge_blade_done" : total < 0.25f ? "forge_blade_cold" : total < 0.55f ? "forge_blade_warm" : total < 0.85f ? "forge_blade_hot" : "forge_blade_gold";
         Add(visuals, blade, 0f, 0.98f, DepthCenter, 0.9f, yaw);
 
-        // 판 표식: 타격 자리 각도에서 남은 회전만큼 비켜 있다가, 맞으면 타격 자리와 나란해진다.
-        float gap = Gap;
-        bool aligned = Math.Abs(gap) <= _tolerance;
-        for (int i = 0; i < 2; i++)
+        // 모루판 표식(시안 forgeDetail): 돌리는 동안
+        // - 목표(금빛·민트 호): 판 테두리의 타격 자리 각도 ± 허용 범위. 지금 함께 놓으면 멈출 수 있으면 흰빛(brake)
+        // - 바늘(1P 금빛, 2P 민트): 판과 함께 돈다. 바늘이 목표 호 안에 들어오면 함께 키를 놓는다.
+        // - 손잡이 위 화살표: 돌릴 방향(A·← 왼쪽, D·→ 오른쪽)
+        if (_phase == Phase.Turn && Playing)
         {
-            float a = _marks[i] - gap;
-            float mx = (float)Math.Cos(a) * (PlateRadius - 0.12f);
-            float my = (float)Math.Sin(a) * (PlateRadius - 0.12f);
-            Add(visuals, i == 0 ? "forge_plate_mark_sword" : "forge_plate_mark_wand", mx, 0.16f, DepthCenter - my, aligned ? 1.25f : 1f, a * Rad);
+            float gap = Gap;
+            bool brake = Math.Abs(StopGap) <= _tolerance;
+            for (int i = 0; i < 2; i++)
+            {
+                Add(visuals, brake ? "forge_gate_ready" : i == 0 ? "forge_gate_sword" : "forge_gate_wand", 0f, 0f, DepthCenter, 1f, _marks[i] * Rad);
+                Add(visuals, i == 0 ? "forge_pointer_sword" : "forge_pointer_wand", 0f, 0f, DepthCenter, 1f, (_marks[i] - gap) * Rad);
+                if (!AtHandle(i) || brake) continue;
+
+                float side = i == 0 ? -1f : 1f;
+                float dir = StopGap < 0f ? -1f : 1f;
+                float bob = 0.08f * (float)Math.Sin(_elapsed * 6f);
+                Add(visuals, i == 0 ? "cart_jump_mark" : "cart_stop_arrow", _hx[i] + side * CrankOffset, 1.6f + bob, DepthCenter - _hy[i], 1.3f, dir * 90f);
+            }
         }
 
         // 손잡이(돌리는 동안 회전)

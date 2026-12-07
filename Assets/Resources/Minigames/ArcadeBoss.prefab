@@ -50,6 +50,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MinigameStage
   DisplayName: 마녀의 달빛 왕좌
   View: 1
+  Sky: sky_prison
 --- !u!1 &4500010
 GameObject:
   m_ObjectHideFlags: 0

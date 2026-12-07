@@ -54,6 +54,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MinigameStage
   DisplayName: 대장간
   View: 1
+  Sky: sky_forge
 --- !u!1 &4200010
 GameObject:
   m_ObjectHideFlags: 0

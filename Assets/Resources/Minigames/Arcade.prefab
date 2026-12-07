@@ -47,6 +47,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MinigameStage
   DisplayName: 아케이드 관문
   View: 1
+  Sky: sky_mine
 --- !u!1 &4400010
 GameObject:
   m_ObjectHideFlags: 0

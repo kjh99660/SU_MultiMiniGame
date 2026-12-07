@@ -83,3 +83,9 @@ public sealed class DebugMinigameResultEvent : IFlowEvent
 public sealed class WitchFinaleBoundEvent : IFlowEvent
 {
 }
+
+// 인트로·아웃트로 컷씬이 끝났다(끝까지 봤거나 ESC로 건너뜀).
+public sealed class CutsceneFinishedEvent : IFlowEvent
+{
+    public CutsceneKind Kind;
+}

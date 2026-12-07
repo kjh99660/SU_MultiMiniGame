@@ -56,6 +56,8 @@
 | prison_rail*, prison_rune*, prison_trail_* | 감옥 룬 사다리 기둥·룬 발판, 쇠사슬 길 | 룬 지름 약 0.6 | 코드로 만든 임시 모형(새 시안) |
 | outro_witch_shock, outro_witch_flee | 아웃트로 마녀(놀람, 달아남) | 그림 또는 마녀 애니메이션 | 시안 HTML에 그림이 있음. 지금은 마녀 말풍선 대사만 |
 
+| Sky/sky_mine, sky_forge, sky_prison | 방별 스카이박스(2048×1024 위도·경도 파노라마) | 아래쪽 반구가 주로 보임 | 코드로 만든 임시본. 같은 이름으로 바꾸면 그대로 적용 |
+
 ## UI
 
 | 이름 | 용도 | 메모 |

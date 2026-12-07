@@ -112,7 +112,7 @@ public sealed class HudView : IUIView<HudModel>
         _sectors.resizeTextMaxSize = 26;
 
         _turnRow = UIBuild.Rect("Turn", _root, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40f, -328f), new Vector2(700f, 34f));
-        UIBuild.Label(UIBuild.Rect("Label", _turnRow, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(150f, 0f)), 24, UIBuild.Witch, TextAnchor.MiddleLeft, true).text = "다음 회전";
+        UIBuild.Label(UIBuild.Rect("Label", _turnRow, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(150f, 0f)), 24, UIBuild.Witch, TextAnchor.MiddleCenter, true).text = "다음 회전";
         RectTransform bar = UIBuild.Rect("Bar", _turnRow, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0.5f), Vector2.zero, Vector2.zero);
         bar.offsetMin = new Vector2(150f, 0f);
         UIBuild.Picture(bar, "bar_back", true);
@@ -176,8 +176,8 @@ public sealed class HudView : IUIView<HudModel>
         mark.preserveAspect = true;
         markRect.gameObject.SetActive(false);
 
-        RectTransform label = UIBuild.Rect("Name", panel, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0f), new Vector2(0f, 2f), new Vector2(0f, 44f));
-        return UIBuild.Label(label, 30, color, right ? TextAnchor.LowerRight : TextAnchor.LowerLeft, true);
+        RectTransform label = UIBuild.Rect("Name", panel, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0f), new Vector2(0f, 2f), new Vector2(-24f, 44f));
+        return UIBuild.Label(label, 30, color, TextAnchor.MiddleCenter, true);
     }
 
     public void Show(HudModel model)

@@ -52,6 +52,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MinigameStage
   DisplayName: 지하 감옥
   View: 1
+  Sky: sky_prison
 --- !u!1 &4300010
 GameObject:
   m_ObjectHideFlags: 0

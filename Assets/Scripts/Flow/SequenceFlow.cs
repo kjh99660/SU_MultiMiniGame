@@ -8,8 +8,6 @@ public enum SequenceKind
     FailureSpell,
     // 마녀의 회전 결계 패배 장면. 끝나면 「결계 재도전」·「처음부터 다시」를 고른다(Choice).
     Defeat,
-    // 마녀의 회전 결계 승리: 아웃트로(마녀가 놀라고 달아남 → TO BE CONTINUED...)
-    Victory,
     // 방 성공 강화 뒤: 마녀가 무작위 한 명을 그 방의 프랍으로 바꾼다(강화 유지, 새 시안)
     VictorySpell
 }
@@ -29,18 +27,13 @@ public sealed class SequenceFlow
     private static readonly string[] VictoryTexts = { "제법인데? 그럼 이건 어때?", "리버스 인외!" };
     private const float VictoryCast = 1.04f;
     private const float VictoryImpact = 1.34f;
-    // 아웃트로(HellIntro.outroShots): 대사 6.2초, 5.3초, 끝 제목
-    private static readonly float[] OutroLines = { 0.4f, 6.6f };
-    private static readonly string[] OutroTexts =
-    {
-        "이..이럴수가 어떻게 그 모습으로 여기까지 오다니... 이게 협동의 힘...?",
-        "다음에는 더 어려운 게임들과 다양한 마법들을 준비해주지...!"
-    };
-    private const float OutroTitle = 11.9f;
     private static readonly string[] Choices = { "결계 재도전", "처음부터 다시" };
 
     public SequenceKind Kind;
     public bool IsPlaying;
+
+    // 결계 패배 장면 뒤 선택지를 기다리는 중(1P·2P 입력을 받는다)
+    public bool WantsInput => IsPlaying && Kind == SequenceKind.Defeat && _time >= _duration;
 
     private float _time;
     private float _bind;
@@ -87,9 +80,8 @@ public sealed class SequenceFlow
                 break;
 
             default:
-                // 아웃트로: 대사 두 줄 뒤 TO BE CONTINUED...
                 _bind = 0f;
-                _duration = 14.4f;
+                _duration = 0f;
                 break;
         }
     }
@@ -180,21 +172,6 @@ public sealed class SequenceFlow
 
             if (Crossed(before, now, VictoryImpact)) audio.Play(SoundId.Hit);
             if (Crossed(before, now, _bind)) audio.Play(SoundId.Note(2));
-            return;
-        }
-
-        if (Kind == SequenceKind.Victory)
-        {
-            for (int i = 0; i < OutroLines.Length; i++)
-            {
-                if (!Crossed(before, now, OutroLines[i])) continue;
-
-                audio.Play(SoundId.WitchTaunt);
-                float until = i + 1 < OutroLines.Length ? OutroLines[i + 1] : OutroTitle;
-                Main.Instance.UI.Feed.Say("마녀", OutroTexts[i], until - OutroLines[i] - 0.2f);
-            }
-
-            if (Crossed(before, now, OutroTitle)) Main.Instance.UI.Feed.ShowBanner("TO BE CONTINUED...", BannerTone.Good, _duration - OutroTitle);
             return;
         }
 

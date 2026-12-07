@@ -28,10 +28,13 @@ public sealed class PauseView : IUIView<PauseModel>
         UIBuild.Panel(board, new Color(0.08f, 0.06f, 0.11f, 0.96f));
 
         UIBuild.Set(UIBuild.Label(Top("Title", board, 26f, 70f), 56, UIBuild.Gold, TextAnchor.MiddleCenter, true), "일시정지");
-        _room = UIBuild.Label(Top("Room", board, 108f, 52f), 38, UIBuild.Paper, TextAnchor.MiddleLeft, true);
+        // 오른쪽 위 방 그림(폭 150, 오른쪽 50)과 겹치지 않게 양쪽을 똑같이 220씩 비운다.
+        RectTransform room = Top("Room", board, 108f, 52f);
+        room.sizeDelta = new Vector2(-440f, room.sizeDelta.y);
+        _room = UIBuild.Label(room, 38, UIBuild.Paper, TextAnchor.MiddleCenter, true);
         // 방 규칙은 문장마다 번호를 붙인 단계(PausePresenter.Steps). 길면 글자를 줄인다. 오른쪽 위에 방 그림
-        RectTransform verb = UIBuild.Rect("Verb", board, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f), new Vector2(50f, -166f), new Vector2(-260f, 232f));
-        _verb = UIBuild.Label(verb, 26, UIBuild.Paper, TextAnchor.UpperLeft);
+        RectTransform verb = UIBuild.Rect("Verb", board, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -166f), new Vector2(-440f, 232f));
+        _verb = UIBuild.Label(verb, 26, UIBuild.Paper, TextAnchor.UpperCenter);
         _verb.resizeTextForBestFit = true;
         _verb.resizeTextMinSize = 18;
         _verb.resizeTextMaxSize = 26;
@@ -39,9 +42,9 @@ public sealed class PauseView : IUIView<PauseModel>
         _icon = UIBuild.Panel(UIBuild.Rect("Icon", board, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-50f, -110f), new Vector2(150f, 150f)), Color.white);
         _icon.preserveAspect = true;
         _icon.gameObject.SetActive(false);
-        _sword = UIBuild.Label(Top("Sword", board, 408f, 44f), 30, UIBuild.Sword, TextAnchor.MiddleLeft, true);
-        _wand = UIBuild.Label(Top("Wand", board, 452f, 44f), 30, UIBuild.Wand, TextAnchor.MiddleLeft, true);
-        _hint = UIBuild.Label(Top("Hint", board, 500f, 44f), 26, UIBuild.Gold, TextAnchor.MiddleLeft);
+        _sword = UIBuild.Label(Top("Sword", board, 408f, 44f), 30, UIBuild.Sword, TextAnchor.MiddleCenter, true);
+        _wand = UIBuild.Label(Top("Wand", board, 452f, 44f), 30, UIBuild.Wand, TextAnchor.MiddleCenter, true);
+        _hint = UIBuild.Label(Top("Hint", board, 500f, 44f), 26, UIBuild.Gold, TextAnchor.MiddleCenter);
 
         RectTransform line = Top("Line", board, 554f, 3f);
         UIBuild.Panel(line, new Color(1f, 1f, 1f, 0.25f));

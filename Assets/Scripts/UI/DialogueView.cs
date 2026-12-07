@@ -48,15 +48,17 @@ public sealed class DialogueView : IUIView<DialogueModel>
         _introVerb.resizeTextMinSize = 18;
         _introVerb.resizeTextMaxSize = 28;
         _introVerb.verticalOverflow = VerticalWrapMode.Truncate;
-        _introSword = UIBuild.Label(UIBuild.Rect("Sword", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 64f), new Vector2(-90f, 42f)), 30, UIBuild.Sword, TextAnchor.MiddleLeft, true);
-        _introWand = UIBuild.Label(UIBuild.Rect("Wand", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(-90f, 42f)), 30, UIBuild.Wand, TextAnchor.MiddleLeft, true);
+        _introSword = UIBuild.Label(UIBuild.Rect("Sword", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 64f), new Vector2(-90f, 42f)), 30, UIBuild.Sword, TextAnchor.MiddleCenter, true);
+        _introWand = UIBuild.Label(UIBuild.Rect("Wand", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(-90f, 42f)), 30, UIBuild.Wand, TextAnchor.MiddleCenter, true);
         // 조작법은 한 줄. 길면 글자를 줄인다(20~30). 왼쪽에 1P WASD, 2P 방향키 그림(HudArt)을 둔다.
         Text[] controls = { _introSword, _introWand };
         string[] keyArts = { "key_wasd", "key_arrows" };
         for (int i = 0; i < controls.Length; i++)
         {
             RectTransform line = controls[i].rectTransform;
+            // 왼쪽 키 그림 자리만큼 양쪽을 똑같이 비워 글자가 카드 가운데에 오게 한다.
             line.offsetMin = new Vector2(132f, line.offsetMin.y);
+            line.offsetMax = new Vector2(-132f, line.offsetMax.y);
             RectTransform keys = UIBuild.Rect("Keys", intro, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0.5f), new Vector2(45f, line.anchoredPosition.y + 21f), new Vector2(72f, 46f));
             UIBuild.Picture(keys, keyArts[i]).preserveAspect = true;
             controls[i].resizeTextForBestFit = true;
@@ -80,7 +82,7 @@ public sealed class DialogueView : IUIView<DialogueModel>
         // 마녀 말풍선
         _speech = UIBuild.Rect("Speech", root, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 175f), new Vector2(1000f, 130f));
         UIBuild.Panel(_speech, new Color(0.16f, 0.07f, 0.22f, 0.92f));
-        _speaker = UIBuild.Label(UIBuild.Rect("Speaker", _speech, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(-48f, 36f)), 26, UIBuild.Witch, TextAnchor.MiddleLeft, true);
+        _speaker = UIBuild.Label(UIBuild.Rect("Speaker", _speech, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(-48f, 36f)), 26, UIBuild.Witch, TextAnchor.MiddleCenter, true);
         _speechText = UIBuild.Label(UIBuild.Rect("Text", _speech, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -16f), new Vector2(-48f, -44f)), 44, UIBuild.Paper, TextAnchor.MiddleCenter, true);
         _speech.gameObject.SetActive(false);
 

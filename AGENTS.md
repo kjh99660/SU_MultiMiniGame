@@ -73,6 +73,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | --- | --- | --- |
 | `RunFlow` | `Flow/RunFlow.cs` | 캠페인 단계(`StageIndex`), 칸별 규칙과 맵 정보, 방 남은 시간, 방별 패배 횟수 |
 | `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 회전 결계(보스). 구역 회전, 예고, 저주, 제한시간 |
+| `CutsceneFlow` | `Flow/CutsceneFlow.cs` | 인트로·아웃트로 컷씬(장면, 자동 넘김, 리버스 인외! 시각). 화면은 `CutscenePresenter` → `CutsceneView`, 그림은 `Resources/Cutscene` |
 | `WitchOverview` | `Flow/WitchOverview.cs` | 결계 전경 모형(진입 연출, 회전 중 마녀가 다음 구역을 가리킴). 그리기 칸 3, 카메라 위치, 이름표 화면 좌표 |
 | `TransitionFlow` | `Flow/TransitionFlow.cs` | 화면을 가리는 컷씬. `GameTransitionHelper`(검은 화면 페이드)를 소유 |
 | `SequenceFlow` | `Flow/SequenceFlow.cs` | 방 사이 연출(강화, 패배 변신, 패배 장면, 승리)의 시간 |
@@ -81,8 +82,9 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 - 캠페인: 미친 폭주 광차(0) → 대장간(1) → 지하 감옥(2) → 마녀의 회전 결계(3). 맵 프리팹은 `Assets/Resources/Minigames/Minigame1~3`(광산, 대장간, 감옥)입니다. 아케이드는 `Arcade`(관문), `ArcadeBoss`(최종전)를 씁니다.
 - 방 성공: 강화 연출 → 두 플레이어 강화 +1(최대 3) → 다음 방. 방 패배(시간 초과 포함): 패배 변신 연출 → 방마다 정해진 한 명이 프랍으로 바뀜(강화 0) → 다음 방.
+- 시작: 원정을 새로 시작하면 인트로 컷씬(`GamePhase.Cutscene`) 뒤 첫 방. 컷씬 중에는 1P·2P 입력을 받아(`GameFlowSystem.WantsInput`) SPACE·ENTER로 넘기고, ESC는 일시정지 대신 건너뛰기입니다.
 - 방: 소개 카드 → 3·2·1(1.2초, `GameFlowSystem.TickBrief`) → 플레이. 성공하면 강화 → 승리 변신(`SequenceKind.VictorySpell`, 강화 유지), 패배하면 패배 변신(`FormCatalog.Failures` 일정, 강화 0).
-- 마녀의 회전 결계: 세 구역 맵을 `SlotSpacing`(100)만큼 떨어뜨려 놓고 정면 구역만 비춥니다. 구역 규칙은 지금 형태로 만들고, 저주와 마지막 「원래 모습으로!」는 `IRuleForms.SetForms`로 바로 반영합니다. 승리하면 아웃트로(`SequenceKind.Victory`) 뒤 처음부터 새 캠페인, 패배하면 패배 장면 뒤 「결계 재도전」(형태·강화 유지) 또는 「처음부터 다시」(방별 패배 횟수 유지)를 고릅니다(`SequenceFlow.Choose`).
+- 마녀의 회전 결계: 세 구역 맵을 `SlotSpacing`(100)만큼 떨어뜨려 놓고 정면 구역만 비춥니다. 구역 규칙은 지금 형태로 만들고, 저주와 마지막 「원래 모습으로!」는 `IRuleForms.SetForms`로 바로 반영합니다. 승리하면 아웃트로 컷씬 뒤 인트로부터 새 캠페인, 패배하면 패배 장면 뒤 「결계 재도전」(형태·강화 유지) 또는 「처음부터 다시」(방별 패배 횟수 유지)를 고릅니다(`SequenceFlow.Choose`).
 - `Flow.Tick` 순서: 컷씬 → 연출 → (게임플레이 중이고 메뉴가 닫혀 있으면) 아케이드 원정, 방 또는 마녀의 회전 결계 → 흐름 이벤트 처리 → 유닛과 바닥 자리 표시 배치.
 - `GamePhase`: `Ready`, `Transitioning`(컷씬), `Sequence`(연출), `Playing`(게임플레이). 입력은 `Playing`일 때만 게임플레이로 들어갑니다.
 - 각 상황에서 무엇이 일어나는지는 모두 `Flow/EventHandler.cs`에 있습니다.

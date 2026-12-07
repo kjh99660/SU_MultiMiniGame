@@ -109,3 +109,31 @@ public struct OverviewModel
     public bool[] PlateLit;
     public bool[] PlateDone;
 }
+
+// 인트로·아웃트로 컷씬 화면(CutsceneView). 그림 이름은 Resources/Cutscene
+public struct CutsceneModel
+{
+    public bool Visible;
+    // 장면이 바뀌었는지 보려고 쓰는 번호(종류 × 100 + 장면)
+    public int ShotKey;
+    public string ShotId;
+    public string Art;
+    public string Backdrop;
+    public string Overlay;
+    public string Place;
+    public string Speaker;
+    public string Role;
+    public string Line;
+    public string Continue;
+    public string Title;
+    public int Page;
+    public int PageCount;
+    // 0 ~ 1 자동 넘김까지
+    public float Progress;
+    // 장면 시작 뒤 시간(초)
+    public float Elapsed;
+    // 끝 제목 앞 어두워짐(0 ~ 1)
+    public float Fade;
+    // 「리버스 인외!」 장면이면 true. 시각은 Elapsed
+    public bool Spell;
+}

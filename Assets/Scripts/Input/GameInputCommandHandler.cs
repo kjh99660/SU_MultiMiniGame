@@ -14,11 +14,19 @@ public sealed class GameInputCommandHandler
         return _flow.IsPlaying && !_ui.IsMenuOpen;
     }
 
+    // 1P·2P 입력을 넘길 때: 게임플레이, 컷씬 넘기기, 결계 패배 뒤 선택
+    public bool CanUseInput()
+    {
+        return (_flow.IsPlaying || _flow.WantsInput) && !_ui.IsMenuOpen;
+    }
+
     public void Execute(GameInputCommand command)
     {
         switch (command.Type)
         {
             case GameInputCommandType.Menu:
+                // 컷씬 중 ESC는 건너뛰기(프로토타입과 같음)
+                if (!_ui.IsMenuOpen && _flow.SkipCutscene()) break;
                 _ui.ToggleMenu();
                 break;
 

@@ -5,7 +5,7 @@ using System.Collections.Generic;
 // 관문 좌표는 프로토타입 무대와 같은 960×540 픽셀 좌표이며 y는 아래가 +다.
 // 월드로 옮길 때는 ((x − 480) × 0.0125, 0, (270 − y) × 0.0125)로 바꾼다. 아케이드 맵(Arcade 프리팹) 바닥이 이 크기다.
 // 아케이드는 형태 보정이 없다. 프로토타입 mods(power, magic, shield, speed)가 모두 0인 값으로 고정했다.
-public abstract class ArcadeRule : IMinigameRule
+public abstract class ArcadeRule : IMinigameRule, IRuleCues
 {
     public const double Tau = Math.PI * 2.0;
     public const float WorldScale = 0.0125f;
@@ -100,9 +100,19 @@ public abstract class ArcadeRule : IMinigameRule
     }
 
     // 프로토타입 hit()은 효과 연출용으로 난수를 하나 쓴다. 같은 시드에서 같은 결과가 나오도록 그 자리에서 난수를 하나 버린다.
+    // 프로토타입 hit()은 화면을 0.11만큼 덜컹이게 한다(HellMiniStage 카메라: 진폭 jolt × 0.32, 광산 특급은 위아래 × 0.43). 흔들림이 많다는 피드백으로 0.6배
     protected void Hit()
     {
         Roll();
+        _cues.Add(RuleCue.Jolt(0.11f, (Id == "rail" ? 0.43f : 0.32f) * 0.6f, Id == "rail"));
+    }
+
+    private readonly List<RuleCue> _cues = new List<RuleCue>();
+
+    public void DrainCues(List<RuleCue> cues)
+    {
+        cues.AddRange(_cues);
+        _cues.Clear();
     }
 
     protected double Between(double lo, double hi)

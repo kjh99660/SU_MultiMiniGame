@@ -8,8 +8,10 @@ public enum GamePhase
     Ready,
     ChangingScene,
     Transitioning,
-    // 방 사이 연출(강화, 패배 변신, 패배 장면, 승리)
+    // 방 사이 연출(강화, 승리·패배 변신, 패배 장면)
     Sequence,
+    // 인트로·아웃트로 컷씬(CutsceneFlow)
+    Cutscene,
     Playing,
     Stopped
 }
@@ -37,6 +39,7 @@ public sealed class GameFlowSystem
     public ArcadeFlow Arcade;
     public TransitionFlow Transition;
     public SequenceFlow Sequence;
+    public readonly CutsceneFlow Cutscene = new CutsceneFlow();
     public GameRunHelper Stages;
     public Random Random;
 
@@ -59,6 +62,18 @@ public sealed class GameFlowSystem
     private string _lastHint;
 
     public bool IsPlaying => IsInitialized && Phase == GamePhase.Playing;
+
+    // 게임플레이가 아니어도 1P·2P 입력을 받는 때: 컷씬(넘기기), 결계 패배 뒤 선택
+    public bool WantsInput => IsInitialized && (Phase == GamePhase.Cutscene && Cutscene.IsPlaying || Phase == GamePhase.Sequence && Sequence.WantsInput);
+
+    // ESC: 컷씬 중이면 건너뛴다. 건너뛰었으면 true
+    public bool SkipCutscene()
+    {
+        if (!IsInitialized || Phase != GamePhase.Cutscene || !Cutscene.IsPlaying) return false;
+
+        Cutscene.Skip(this);
+        return true;
+    }
 
     public void Initialize()
     {
@@ -143,7 +158,7 @@ public sealed class GameFlowSystem
     public void Tick(float deltaTime)
     {
         if (!IsInitialized) return;
-        if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Sequence && Phase != GamePhase.Playing) return;
+        if (Phase != GamePhase.Ready && Phase != GamePhase.Transitioning && Phase != GamePhase.Sequence && Phase != GamePhase.Playing && Phase != GamePhase.Cutscene) return;
 
         // ESC 일시정지: 진행, 컷씬, 연출이 모두 멈춘다. 쌓인 이벤트는 다시 열린 뒤 처리한다.
         if (Main.Instance.UI.IsMenuOpen) return;
@@ -151,6 +166,7 @@ public sealed class GameFlowSystem
         _clock += deltaTime;
         Transition.Tick(deltaTime, this);
         if (Phase == GamePhase.Sequence) Sequence.Tick(deltaTime, this);
+        if (Phase == GamePhase.Cutscene) Cutscene.Tick(deltaTime, Main.Instance.Input.GetPlayer(0), Main.Instance.Input.GetPlayer(1), this);
 
         if (Phase == GamePhase.Playing)
         {
@@ -178,6 +194,24 @@ public sealed class GameFlowSystem
     private void PlayCues()
     {
         int active = Phase == GamePhase.Playing ? (Mode == GameMode.Campaign && Run.IsBoss ? Witch.Sector : Run.ActiveSlot) : -1;
+        // 입력을 받는 칸 규칙이 정하는 카메라 자리(광차 방). 없으면 맵 기본 카메라
+        IRuleCamera motion = active >= 0 && active < Run.SlotCount ? Run.GetRule(active) as IRuleCamera : null;
+        if (motion != null && motion.OverridePose)
+        {
+            WorldPosition origin = Run.GetStage(active).Origin;
+            WorldPosition eye = motion.Eye;
+            WorldPosition target = motion.Target;
+            Main.Instance.Camera.SetRulePose(true, new WorldPosition(origin.X + eye.X, origin.Y + eye.Y, origin.Z + eye.Z), new WorldPosition(origin.X + target.X, origin.Y + target.Y, origin.Z + target.Z), motion.Fov);
+        }
+        else Main.Instance.Camera.SetRulePose(false, default, default, 0f);
+        // 결계 돌파 연출: 마녀 쪽으로 다가간다(프로토타입 push).
+        if (Mode == GameMode.Campaign && Run.IsBoss && Witch.Phase == WitchPhase.Finishing && Witch.Sector < Run.SlotCount)
+        {
+            WorldPosition origin = Run.GetStage(Witch.Sector).Origin;
+            Main.Instance.Camera.SetPush(Witch.FinalePush, new WorldPosition(origin.X, origin.Y + 1.9f, origin.Z + 4.1f));
+        }
+        else Main.Instance.Camera.SetPush(0f, default);
+
         for (int slot = 0; slot < Run.SlotCount; slot++)
         {
             if (!(Run.GetRule(slot) is IRuleCues source)) continue;
@@ -218,6 +252,15 @@ public sealed class GameFlowSystem
                 break;
             case RuleCueKind.Tint:
                 Main.Instance.Camera.SetTint(cue.R, cue.G, cue.B, cue.Amount);
+                break;
+            case RuleCueKind.Shudder:
+                Main.Instance.Camera.Shudder(cue.Time);
+                break;
+            case RuleCueKind.Kick:
+                Main.Instance.Camera.Kick(cue.Amount > 0f ? cue.Amount : 1f);
+                break;
+            case RuleCueKind.Jolt:
+                Main.Instance.Camera.Jolt(cue.Amount, cue.R, cue.G > 0.5f);
                 break;
         }
     }
@@ -382,7 +425,7 @@ public sealed class GameFlowSystem
         if (Overview.Visible)
         {
             Overview.GetCamera(out WorldPosition target, out float distance);
-            camera.ShowFree(target, WitchOverview.CameraPitch, distance, WitchOverview.CameraFov);
+            camera.ShowFree(target, WitchOverview.CameraPitch, distance, WitchOverview.CameraFov, GameRunHelper.OverviewSky);
             Stages.ShowVisuals(WitchOverview.Slot, WitchOverview.Origin, Overview.GetVisuals(Run, _clock));
             _overviewShown = true;
             return;
@@ -397,7 +440,7 @@ public sealed class GameFlowSystem
         if (sector < Run.SlotCount)
         {
             StageInfo stage = Run.GetStage(sector);
-            camera.ShowSingle(stage.View, stage.Origin);
+            camera.ShowSingle(stage.View, stage.Origin, stage.Sky);
         }
     }
 
@@ -439,6 +482,7 @@ public sealed class GameFlowSystem
         _events.Clear();
         Transition.Cancel();
         Sequence.Stop();
+        Cutscene.Stop();
         Witch.Stop();
         Arcade.Stop();
         Main.Instance.Audio.Stop();
@@ -448,7 +492,7 @@ public sealed class GameFlowSystem
         Overview.Hide();
         _overviewShown = false;
 
-        if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning || Phase == GamePhase.Sequence) Phase = GamePhase.Ready;
+        if (Phase == GamePhase.Playing || Phase == GamePhase.Transitioning || Phase == GamePhase.Sequence || Phase == GamePhase.Cutscene) Phase = GamePhase.Ready;
     }
 
     public void CompleteInitialization()

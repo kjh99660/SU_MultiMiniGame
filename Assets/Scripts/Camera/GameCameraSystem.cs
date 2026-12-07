@@ -31,6 +31,24 @@ public sealed class GameCameraSystem
     private float _shake;
     private float _shakeTime;
     private float _shakeLeft;
+    // 프로토타입 카메라 움직임(2026-12-07 확인)
+    // 덜컹(jolt): 아케이드 관문 hit()마다 0.11, 1초에 1씩 줄고, 진폭 = jolt × scale. 좌우 sin(73t)·위아래 cos(61t), vertical이면 위아래 sin(63t)만
+    private float _jolt;
+    private float _joltScale;
+    private bool _joltVertical;
+    // 떨림(shudder): 대장간 단조 완성 번쩍임(0.46초). 위아래 남은 시간 × 0.12 × sin(55t)
+    private float _shudder;
+    // 밀림(kick): 광차 피해. 1에서 1초에 2.05씩 줄고, r = 값³만큼 카메라가 위로 0.15, 뒤로 0.19, 시선이 0.2 아래로
+    private float _kick;
+    // 규칙이 정하는 카메라 자리(광차 뒤따라가기)
+    private bool _rulePose;
+    private WorldPosition _ruleEye;
+    private WorldPosition _ruleTarget;
+    private float _ruleFov;
+    private float _kickScale = 1f;
+    // 결계 돌파 연출: 마녀 쪽으로 다가가기(0~1)
+    private float _push;
+    private WorldPosition _pushTarget;
     private float _clock;
     private float _tintR;
     private float _tintG;
@@ -47,9 +65,12 @@ public sealed class GameCameraSystem
     }
 
     // 미니게임 하나를 전체 화면으로 비춘다.
-    public void ShowSingle(CameraViewType view, WorldPosition origin)
+    // sky: 하늘 이름(Resources/Sky). null이면 지금 하늘을 그대로 둔다.
+    public void ShowSingle(CameraViewType view, WorldPosition origin, string sky = null)
     {
         if (!IsInitialized) return;
+
+        if (sky != null) Rig.SetSky(sky);
 
         SlotCount = 1;
         _views[0] = view;
@@ -98,9 +119,11 @@ public sealed class GameCameraSystem
     }
 
     // 자유 시점 원근 카메라(결계 전경). target을 pitch만큼 내려다보며 distance만큼 떨어진다. 매 프레임 불러도 된다.
-    public void ShowFree(WorldPosition target, float pitch, float distance, float fieldOfView)
+    public void ShowFree(WorldPosition target, float pitch, float distance, float fieldOfView, string sky = null)
     {
         if (!IsInitialized) return;
+
+        if (sky != null) Rig.SetSky(sky);
 
         SlotCount = 1;
         _highlight = -1;
@@ -178,11 +201,90 @@ public sealed class GameCameraSystem
         {
             _shakeLeft = Math.Max(0f, _shakeLeft - deltaTime);
             float power = _shake * (_shakeLeft / _shakeTime);
-            x = (float)Math.Sin(_clock * 61f) * power;
-            y = (float)Math.Cos(_clock * 47f) * power * 0.7f;
+            x += (float)Math.Sin(_clock * 61f) * power;
+            y += (float)Math.Cos(_clock * 47f) * power * 0.7f;
         }
 
-        Rig.SetShake(x, y);
+        if (_jolt > 0f)
+        {
+            float amplitude = _jolt * _joltScale;
+            if (_joltVertical)
+            {
+                y += (float)Math.Sin(_clock * 63f) * amplitude;
+            }
+            else
+            {
+                x += (float)Math.Sin(_clock * 73f) * amplitude;
+                y += (float)Math.Cos(_clock * 61f) * amplitude;
+            }
+
+            _jolt = Math.Max(0f, _jolt - deltaTime);
+        }
+
+        if (_shudder > 0f)
+        {
+            // 시안 진폭 0.12는 카메라 거리 약 23 기준. 우리 카메라(14)에 맞춰 0.07로
+            y += _shudder * (float)Math.Sin(_clock * 55f) * 0.07f;
+            _shudder = Math.Max(0f, _shudder - deltaTime);
+        }
+
+        float back = 0f;
+        float pitch = 0f;
+        if (_kick > 0f)
+        {
+            float recoil = _kick * _kick * _kick;
+            y += 0.15f * recoil * _kickScale;
+            back += 0.19f * recoil * _kickScale;
+            // 시선 0.2 아래(카메라 거리 약 5에서 2도 남짓)
+            pitch += 2.3f * recoil * _kickScale;
+            _kick = Math.Max(0f, _kick - deltaTime * 2.05f);
+        }
+
+        // 결계 돌파: 구역 기준점에서 마녀(뒤쪽 z 4.1) 가슴께를 낮게 내려다본다. 프로토타입 시야각 38
+        Rig.SetMotion(x, y, back, pitch, _rulePose, _ruleEye, _ruleTarget, _ruleFov, _push, _pushTarget, 22f, 8f, 38f);
+    }
+
+    // 아케이드 관문 덜컹(프로토타입 HellMinis hit()). vertical이면 위아래만(광산 특급)
+    public void Jolt(float amount, float scale, bool vertical)
+    {
+        if (!IsInitialized) return;
+
+        _jolt = Math.Max(_jolt, amount);
+        _joltScale = scale;
+        _joltVertical = vertical;
+    }
+
+    // 대장간 단조 완성 떨림(프로토타입 forge 카메라 impact)
+    public void Shudder(float time)
+    {
+        if (!IsInitialized) return;
+
+        _shudder = Math.Max(_shudder, time);
+    }
+
+    // 광차 피해 밀림(프로토타입 recoil = hit³). scale은 시안 카메라 대비 배율
+    public void Kick(float scale)
+    {
+        if (!IsInitialized) return;
+
+        _kick = 1f;
+        _kickScale = scale;
+    }
+
+    // 규칙이 매 프레임 정하는 카메라 자리. use가 false면 맵 기본 카메라
+    public void SetRulePose(bool use, WorldPosition eye, WorldPosition target, float fov)
+    {
+        _rulePose = use;
+        _ruleEye = eye;
+        _ruleTarget = target;
+        _ruleFov = fov;
+    }
+
+    // 결계 돌파 연출에서 마녀 쪽으로 다가가기. amount 0이면 원래 자리
+    public void SetPush(float amount, WorldPosition target)
+    {
+        _push = amount;
+        _pushTarget = target;
     }
 
     public void Shutdown()

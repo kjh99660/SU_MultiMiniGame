@@ -70,8 +70,12 @@ public static class UIBuild
         text.color = color;
         text.alignment = anchor;
         text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+        // 글자가 칸 밖으로 나가지 않게 한다: 줄을 바꾸고, 그래도 넘치면 칸에 맞게 글자를 줄인다(최소 크기의 55%, 14 이상).
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        text.verticalOverflow = VerticalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Truncate;
+        text.resizeTextForBestFit = true;
+        text.resizeTextMaxSize = size;
+        text.resizeTextMinSize = Mathf.Max(14, Mathf.RoundToInt(size * 0.55f));
         text.supportRichText = false;
         text.raycastTarget = false;
         text.text = "";

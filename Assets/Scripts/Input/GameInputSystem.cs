@@ -177,7 +177,7 @@ public sealed class GameInputSystem : ICommandQueue
                 case GameInputCommandType.Move:
                     int player = command.PlayerIndex;
                     _moveQueued[player] = false;
-                    Moves[player] = _handler.CanUseGameplay() ? _latestMoves[player] : default;
+                    Moves[player] = _handler.CanUseInput() ? _latestMoves[player] : default;
                     continue;
 
                 case GameInputCommandType.Menu:
@@ -189,7 +189,7 @@ public sealed class GameInputSystem : ICommandQueue
             _handler.Execute(command);
         }
 
-        bool gameplay = _handler.CanUseGameplay();
+        bool gameplay = _handler.CanUseInput();
         for (int i = 0; i < Players.Length; i++)
         {
             if (!gameplay)
