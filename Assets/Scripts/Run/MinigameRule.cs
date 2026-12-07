@@ -202,6 +202,18 @@ public interface IRuleCues
     void DrainCues(List<RuleCue> cues);
 }
 
+// HUD 그림에 쓰는 규칙 상태(광차: 공용 체력 하트, 코스 진행 막대). 없는 값은 -1
+public interface IRuleHud
+{
+    int Health { get; }
+    int HealthMax { get; }
+    // 0 ~ 1. 진행 막대가 없으면 -1
+    float Course { get; }
+    // 진행 막대 위 구간 표시(0 ~ 1) 개수와 위치. 마지막 표시는 결전 표시(보라)
+    int CourseMarkCount { get; }
+    float CourseMark(int index);
+}
+
 // 규칙들이 같이 쓰는 계산
 public static class RuleMath
 {

@@ -20,6 +20,25 @@ public struct HudModel
     // 아래 양쪽: 플레이어 형태와 강화
     public string Player1;
     public string Player2;
+    // ---- 그림 HUD(아트 2026-12-07) ----
+    // 완료 횟수(점수판 "n / m"). 없으면 Needed 0
+    public int Done;
+    public int Needed;
+    // 광차 공용 체력 하트. 없으면 HealthMax 0
+    public int Health;
+    public int HealthMax;
+    // 광차 코스 진행 막대(0~1). 없으면 -1. 구간 표시는 CourseMarks(Presenter가 배열 재사용)
+    public float Course;
+    public int CourseMarkCount;
+    public float[] CourseMarks;
+    // 결계 다음 회전까지 남은 비율(0~1). 없으면 -1
+    public float TurnFill;
+    // 아래 1P·2P 칸: 강화 단계 하트(Level / LevelMax), 프랍 변신 마크(HudArt/mark_*). 없으면 null
+    public int Level1;
+    public int Level2;
+    public int LevelMax;
+    public string Mark1;
+    public string Mark2;
 }
 
 // 잠깐 띄우는 문구. 값은 UIFeed에서 읽는다.

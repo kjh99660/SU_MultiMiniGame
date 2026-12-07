@@ -98,4 +98,48 @@ public static class UIBuild
         GameObject go = component.gameObject;
         if (go.activeSelf != visible) go.SetActive(visible);
     }
+
+    // ---- 아트 그림(Resources/HudArt) ----
+    private static readonly System.Collections.Generic.Dictionary<string, Sprite> Arts = new System.Collections.Generic.Dictionary<string, Sprite>();
+
+    // 스프라이트로 임포트되지 않았으면 텍스처로 만든다(9-slice 테두리는 임포트 설정에서만 생긴다).
+    public static Sprite Art(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (Arts.TryGetValue(name, out Sprite cached)) return cached;
+
+        string path = "HudArt/" + name;
+        Sprite sprite = Resources.Load<Sprite>(path);
+        if (sprite == null)
+        {
+            Texture2D texture = Resources.Load<Texture2D>(path);
+            if (texture != null) sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+        }
+
+        if (sprite == null) Debug.LogWarning("Resources/" + path + " 그림을 찾을 수 없습니다.");
+        Arts[name] = sprite;
+        return sprite;
+    }
+
+    // 그림 한 장. sliced면 9-slice(테두리가 있는 그림만), 아니면 그대로 늘린다.
+    public static Image Picture(RectTransform rect, string name, bool sliced = false)
+    {
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.sprite = Art(name);
+        image.raycastTarget = false;
+        image.color = image.sprite != null ? Color.white : Ink;
+        if (sliced && image.sprite != null && image.sprite.border != Vector4.zero) image.type = Image.Type.Sliced;
+        return image;
+    }
+
+    // 왼쪽에서 오른쪽으로 차는 그림(fillAmount 0~1)
+    public static Image FillPicture(RectTransform rect, string name)
+    {
+        Image image = Picture(rect, name);
+        image.type = Image.Type.Filled;
+        image.fillMethod = Image.FillMethod.Horizontal;
+        image.fillOrigin = 0;
+        image.fillAmount = 0f;
+        return image;
+    }
 }

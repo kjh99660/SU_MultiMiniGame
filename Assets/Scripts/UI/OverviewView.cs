@@ -1,17 +1,14 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-// 결계 전경 화면. 기준 해상도 1920×1080
+// 결계 전경 화면. 기준 해상도 1920×1080. 그림은 Resources/HudArt(아트 2026-12-07)
 // 위 가운데 제목 띠와 한 줄 설명, 오른쪽 위 남은 시간과 깬 구역 수, 모형 위 구역 이름표(아이콘, 이름, 진행도)
 // 마녀가 가리키는 구역 이름표는 금테가 밝아지고 조금 커진다.
 public sealed class OverviewView : IUIView<OverviewModel>
 {
-    private static readonly Color Plate = new Color(0.14f, 0.07f, 0.2f, 0.94f);
-    private static readonly Color PlateLit = new Color(0.34f, 0.16f, 0.46f, 0.97f);
     private static readonly Color Frame = new Color(0.78f, 0.58f, 0.3f, 1f);
     private static readonly Color FrameLit = new Color(1f, 0.88f, 0.5f, 1f);
     private static readonly Color Done = new Color(0.72f, 1f, 0.72f, 1f);
-    private static readonly Color Gem = new Color(0.72f, 0.42f, 1f, 1f);
 
     private readonly RectTransform _root;
     private readonly CanvasGroup _group;
@@ -38,8 +35,8 @@ public sealed class OverviewView : IUIView<OverviewModel>
         {
             RectTransform plate = UIBuild.Rect("Plate" + i, _root, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(350f, 78f));
             _plates[i] = plate;
-            _plateBacks[i] = UIBuild.Panel(plate, Plate);
-            _plateFrames[i] = Border(plate, 3f, Frame);
+            _plateBacks[i] = UIBuild.Picture(plate, "plate_a", true);
+            _plateFrames[i] = new Image[0];
             _plateIcons[i] = UIBuild.Panel(UIBuild.Rect("Icon", plate, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(58f, 58f)), Color.white);
             _plateIcons[i].preserveAspect = true;
             _plateIcons[i].gameObject.SetActive(false);
@@ -50,60 +47,40 @@ public sealed class OverviewView : IUIView<OverviewModel>
             _plateTexts[i].horizontalOverflow = HorizontalWrapMode.Overflow;
         }
 
-        // 제목 띠: 가운데 판 + 양옆 금빛 날개 + 위 보석
-        RectTransform head = UIBuild.Rect("Head", _root, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -26f), new Vector2(560f, 100f));
-        for (int side = -1; side <= 1; side += 2)
-        {
-            RectTransform wing = UIBuild.Rect("Wing", head, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(side * 400f, 4f), new Vector2(250f, 8f));
-            UIBuild.Panel(wing, Frame);
-            Diamond(head, new Vector2(side * 530f, 4f), 24f, FrameLit);
-            Diamond(head, new Vector2(side * 300f, 4f), 18f, Gem);
-        }
+        // 제목 띠(title_large, 아트 2026-12-07)
+        RectTransform head = UIBuild.Rect("Head", _root, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), new Vector2(690f, 149f));
+        UIBuild.Picture(head, "title_large");
+        RectTransform titleRect = UIBuild.Fill("Title", head);
+        titleRect.offsetMin = new Vector2(110f, 34f);
+        titleRect.offsetMax = new Vector2(-110f, -44f);
+        _title = UIBuild.Label(titleRect, 58, UIBuild.Gold, TextAnchor.MiddleCenter, true);
 
-        UIBuild.Panel(UIBuild.Fill("Back", head), Plate);
-        Border(head, 4f, FrameLit);
-        Diamond(head, new Vector2(0f, 50f), 34f, Gem);
-        _title = UIBuild.Label(UIBuild.Fill("Title", head, 6f), 62, UIBuild.Gold, TextAnchor.MiddleCenter, true);
+        RectTransform sub = UIBuild.Rect("Subtitle", _root, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(1000f, 64f));
+        UIBuild.Picture(sub, "plate_b", true);
+        RectTransform subText = UIBuild.Fill("Text", sub);
+        subText.offsetMin = new Vector2(44f, 4f);
+        subText.offsetMax = new Vector2(-44f, -4f);
+        _subtitle = UIBuild.Label(subText, 30, UIBuild.Paper, TextAnchor.MiddleCenter);
 
-        RectTransform sub = UIBuild.Rect("Subtitle", _root, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -140f), new Vector2(980f, 56f));
-        UIBuild.Panel(sub, new Color(0.1f, 0.05f, 0.14f, 0.9f));
-        Border(sub, 2f, Frame);
-        _subtitle = UIBuild.Label(UIBuild.Fill("Text", sub, 4f), 30, UIBuild.Paper, TextAnchor.MiddleCenter);
-
-        RectTransform time = UIBuild.Rect("Time", _root, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-206f, -26f), new Vector2(360f, 66f));
-        UIBuild.Panel(time, Plate);
-        Border(time, 2f, Frame);
-        _time = UIBuild.Label(UIBuild.Fill("Text", time, 4f), 32, UIBuild.Paper, TextAnchor.MiddleCenter);
+        RectTransform time = UIBuild.Rect("Time", _root, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-236f, -20f), new Vector2(330f, 121f));
+        UIBuild.Picture(time, "timer");
+        RectTransform timeText = UIBuild.Fill("Text", time);
+        timeText.offsetMin = new Vector2(100f, 12f);
+        timeText.offsetMax = new Vector2(-16f, -12f);
+        _time = UIBuild.Label(timeText, 32, UIBuild.Paper, TextAnchor.MiddleCenter);
+        _time.resizeTextForBestFit = true;
+        _time.resizeTextMinSize = 16;
+        _time.resizeTextMaxSize = 32;
         _time.supportRichText = true;
 
-        RectTransform gems = UIBuild.Rect("Gems", _root, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-26f, -26f), new Vector2(166f, 66f));
-        UIBuild.Panel(gems, Plate);
-        Border(gems, 2f, Frame);
-        Diamond(gems, new Vector2(-48f, 0f), 30f, Gem);
+        RectTransform gems = UIBuild.Rect("Gems", _root, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -26f), new Vector2(206f, 86f));
+        UIBuild.Picture(gems, "gem_count");
         RectTransform gemText = UIBuild.Fill("Text", gems);
-        gemText.offsetMin = new Vector2(64f, 0f);
+        gemText.offsetMin = new Vector2(88f, 8f);
+        gemText.offsetMax = new Vector2(-30f, -8f);
         _gems = UIBuild.Label(gemText, 32, UIBuild.Paper, TextAnchor.MiddleCenter, true);
 
         _root.gameObject.SetActive(false);
-    }
-
-    // 사각형 둘레 금테(위, 아래, 왼쪽, 오른쪽 띠)
-    private static Image[] Border(RectTransform parent, float width, Color color)
-    {
-        Image[] lines = new Image[4];
-        lines[0] = UIBuild.Panel(UIBuild.Rect("Top", parent, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0f, width)), color);
-        lines[1] = UIBuild.Panel(UIBuild.Rect("Bottom", parent, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), Vector2.zero, new Vector2(0f, width)), color);
-        lines[2] = UIBuild.Panel(UIBuild.Rect("Left", parent, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(width, 0f)), color);
-        lines[3] = UIBuild.Panel(UIBuild.Rect("Right", parent, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(width, 0f)), color);
-        return lines;
-    }
-
-    // 45도 돌린 정사각형 보석
-    private static void Diamond(RectTransform parent, Vector2 position, float size, Color color)
-    {
-        RectTransform rect = UIBuild.Rect("Diamond", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), position, new Vector2(size, size));
-        rect.localRotation = Quaternion.Euler(0f, 0f, 45f);
-        UIBuild.Panel(rect, color);
     }
 
     public void Show(OverviewModel model)
@@ -130,7 +107,7 @@ public sealed class OverviewView : IUIView<OverviewModel>
             bool done = model.PlateDone != null && model.PlateDone[i];
             float scale = lit ? 1.12f : 1f;
             _plates[i].localScale = new Vector3(scale, scale, 1f);
-            _plateBacks[i].color = lit ? PlateLit : Plate;
+            _plateBacks[i].color = lit ? new Color(1f, 0.92f, 0.7f, 1f) : Color.white;
             Image[] frame = _plateFrames[i];
             for (int k = 0; k < frame.Length; k++) frame[k].color = lit ? FrameLit : Frame;
             _plateTexts[i].color = done ? Done : lit ? UIBuild.Gold : UIBuild.Paper;

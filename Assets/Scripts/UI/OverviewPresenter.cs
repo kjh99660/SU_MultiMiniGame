@@ -77,7 +77,8 @@ public sealed class OverviewPresenter : IPresenter
             model.Time = "남은 시간 <color=#FFD84A>" + witch.TimeLeft.ToString("0.0") + "초</color>";
         }
 
-        model.Gems = cleared + " / " + RunFlow.RoomCount;
+        // 보석 그림판(gem_count): 깬 구역 수
+        model.Gems = "× " + cleared;
         model.PlateX = _x;
         model.PlateY = _y;
         model.PlateText = _text;

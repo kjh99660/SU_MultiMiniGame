@@ -7,7 +7,7 @@ using System.Collections.Generic;
 // 결전 구간 조작: 1P W/S(또는 E/Q) 속도, A/D 조준(한 칸 폭), SPACE 베기(근거리만). 2P ←→ 조준, I/K 선로 전환, ENTER 사격. 공격 판정에 높이는 없다.
 // 결계 구역(trial): 짧은 코스를 2번 통과. 전 선로 틈을 도약으로 넘어야 1회로 친다. 체력 3, 체력이 다 되면 코스를 다시 시작. 1인칭 조준 없음
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 자리 표시로 그린다.
-public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues
+public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues, IRuleHud
 {
     private const float GapRadius = 2.07f;
     private const float JumpLanding = 0.55f;
@@ -316,11 +316,21 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     public int Needed { get; private set; }
     public int ActorCount => 2;
 
+    // ---- HUD 그림(IRuleHud) ----
+    private static readonly float[] CourseMarks = { RailsLength, AmbushLength, ClimaxLength };
+
+    public int Health => Math.Max(0, _hp);
+    public int HealthMax => _maxHp;
+    public float Course => _length > 0f ? RuleMath.Clamp01(_distance / _length) : -1f;
+    public int CourseMarkCount => _trial ? 0 : CourseMarks.Length;
+    public float CourseMark(int index) => CourseMarks[index] / _length;
+
     public string Hint
     {
         get
         {
-            string hp = " (체력 " + _hp + "/" + _maxHp + (_trial ? " · " + Complete + "/" + Needed : "") + ")";
+            // 체력은 HUD 하트(IRuleHud)로 보여 준다.
+            string hp = "";
             switch (_phase)
             {
                 case Phase.Boarding: return "두 사람 모두 광차에 타요 (이동해서 자리로)" + hp;

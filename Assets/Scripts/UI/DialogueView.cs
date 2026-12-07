@@ -50,10 +50,15 @@ public sealed class DialogueView : IUIView<DialogueModel>
         _introVerb.verticalOverflow = VerticalWrapMode.Truncate;
         _introSword = UIBuild.Label(UIBuild.Rect("Sword", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 64f), new Vector2(-90f, 42f)), 30, UIBuild.Sword, TextAnchor.MiddleLeft, true);
         _introWand = UIBuild.Label(UIBuild.Rect("Wand", intro, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(-90f, 42f)), 30, UIBuild.Wand, TextAnchor.MiddleLeft, true);
-        // 조작법은 한 줄. 길면 글자를 줄인다(20~30).
+        // 조작법은 한 줄. 길면 글자를 줄인다(20~30). 왼쪽에 1P WASD, 2P 방향키 그림(HudArt)을 둔다.
         Text[] controls = { _introSword, _introWand };
+        string[] keyArts = { "key_wasd", "key_arrows" };
         for (int i = 0; i < controls.Length; i++)
         {
+            RectTransform line = controls[i].rectTransform;
+            line.offsetMin = new Vector2(132f, line.offsetMin.y);
+            RectTransform keys = UIBuild.Rect("Keys", intro, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0.5f), new Vector2(45f, line.anchoredPosition.y + 21f), new Vector2(72f, 46f));
+            UIBuild.Picture(keys, keyArts[i]).preserveAspect = true;
             controls[i].resizeTextForBestFit = true;
             controls[i].resizeTextMinSize = 20;
             controls[i].resizeTextMaxSize = 30;
