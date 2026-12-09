@@ -53,12 +53,20 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float JumpHeight = 1.1f;
     private const float HopHeight = 0.3f;
     private const float RailLength = 1.848f;
-    private const float WheelX = 0.844f;
-    private const float WheelY = 0.288f;
-    private const float WheelZ = 0.668f;
+    // 바퀴 중심(새 광차 아트 2026-12-09, 모델 단위). 변환할 때 광차 길이를 옛 광차와 같은 3.26으로 맞췄다.
+    private const float WheelX = 0.826f;
+    private const float WheelY = 0.311f;
+    private const float WheelZ = 0.685f;
     private const float DecorSpacing = 2.6f;
     private const float DecorX = 3.6f;
-    private static readonly string[] BoulderModels = { "runaway_boulder", "runaway_boulder_2", "runaway_boulder_3" };
+    // 갱목(광산등 달린 새 아트): 들보가 길어서(모델 8) 선로 밖에서 끝나도록 바깥으로 빼고 조금 줄인다. 장식 두 칸에 한 쌍
+    private const float TimberX = 4.7f;
+    private const float TimberScale = 0.3f;
+    // 바닥 타일(mine_floor, 12 x 4)
+    private const float FloorTile = 4f;
+    private static readonly string[] Amethysts = { "amethyst_01", "amethyst_02", "amethyst_03", "amethyst_04" };
+    // 선로 위 바위(아트 돌 5종, 2026-12-09). 폭 1.6으로 맞춰 변환했고 높이는 모양마다 다르다.
+    private static readonly string[] BoulderModels = { "stone_01", "stone_02", "stone_03", "stone_04", "stone_05" };
     private const float BurstTime = 0.35f;
     private const float SlashTime = 0.26f;
     private const float LungeTime = 0.3f;
@@ -1862,6 +1870,11 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             for (float z = -4.2f + offset; z < ViewFar; z += RailLength) Add(visuals, "runaway_rail", LaneX(lane), 0.03f, z);
         }
 
+        // 바닥(Minefloor 텍스처 타일): 선로와 같은 속도로 흐른다. 방 프리팹의 Floor 평면 바로 위에 깐다.
+        float floorOffset = (-_distance * AheadScale) % FloorTile;
+        if (floorOffset < 0f) floorOffset += FloorTile;
+        for (float z = -4.2f + floorOffset - FloorTile; z < ViewFar + FloorTile; z += FloorTile) Add(visuals, "mine_floor", 0f, 0.005f, z, 1f);
+
         Decor(visuals);
         SpeedVisuals(visuals);
 
@@ -2085,12 +2098,18 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         {
             float z = -4.2f + offset + k * DecorSpacing;
             if (z > ViewFar) break;
-            Add(visuals, "mine_timber", -DecorX, 0f, z, 0.36f, -90f);
-            Add(visuals, "mine_timber", DecorX, 0f, z, 0.36f, 90f);
             float mid = z + DecorSpacing * 0.5f;
             int n = first + k;
+            if (((n % 2) + 2) % 2 == 0)
+            {
+                Add(visuals, "mine_timber", -TimberX, 0f, z, TimberScale, -90f);
+                Add(visuals, "mine_timber", TimberX, 0f, z, TimberScale, 90f);
+            }
             Add(visuals, "woodbox", -DecorX + 0.25f, 0f, mid, 0.3f, n * 23 % 40 - 20);
-            Add(visuals, n % 2 == 0 ? "amethyst_002" : "amethyst_003", DecorX - 0.1f, 0f, mid, 0.42f, n * 71 % 360);
+            // 왼쪽 갱목 사이에 가끔 돌 무더기(stone_06)
+            if (((n % 3) + 3) % 3 == 1) Add(visuals, "stone_06", -DecorX + 0.6f, 0f, z + DecorSpacing * 0.2f, 0.5f, n * 53 % 360);
+            // 자수정 4종(아트 2026-12-09)을 돌아가며. 크기 차이는 원본 그대로(01 큰 무리 → 04 작은 한 개)
+            Add(visuals, Amethysts[((n % 4) + 4) % 4], DecorX - 0.5f, 0f, mid, 0.5f, n * 71 % 360);
         }
     }
 
@@ -2116,7 +2135,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     {
         switch (h.Type)
         {
-            case HazardType.Rock: return "runaway_boulder";
+            case HazardType.Rock: return "stone_02";
             case HazardType.Monster: return "runaway_monster";
             case HazardType.Ward: return "runaway_ward";
             case HazardType.Skeleton: return "runaway_skeleton";

@@ -1,0 +1,4 @@
+newmtl mine_floor
+Kd 1.000 1.000 1.000
+map_Kd mine_floor_C.png
+

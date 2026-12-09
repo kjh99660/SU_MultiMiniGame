@@ -1,0 +1,20 @@
+newmtl stone_6_0
+Kd 1.000 1.000 1.000
+map_Kd stone_05_C.png
+
+newmtl stone_6_1
+Kd 1.000 1.000 1.000
+map_Kd stone_01_C.png
+
+newmtl stone_6_2
+Kd 1.000 1.000 1.000
+map_Kd stone_02_C.png
+
+newmtl stone_6_3
+Kd 1.000 1.000 1.000
+map_Kd stone_03_C.png
+
+newmtl stone_6_4
+Kd 1.000 1.000 1.000
+map_Kd stone_04_C.png
+

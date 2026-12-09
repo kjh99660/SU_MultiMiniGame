@@ -211,10 +211,12 @@ public sealed class WitchOverview
         Add("runaway_rail", 0f, Floor, -2.55f, 0.6f, 0f);
         Add("runaway_rail", 0f, Floor, -4.5f, 0.6f, 0f);
         Add("ov_cart", 0f, Floor + 0.22f, -3.55f, 0.95f, 0f);
-        Add("amethyst_002", -2.0f, Floor, -3.3f, 0.55f, 20f);
-        Add("amethyst_003", 1.9f, Floor, -3.9f, 0.62f, -30f);
-        Add("amethyst_003", 2.35f, Floor, -2.7f, 0.38f, 60f);
-        Add("runaway_boulder", 1.45f, Floor, -2.35f, 0.6f, 40f);
+        // 자수정 4종(아트 2026-12-09). 높이는 이전 배치와 비슷하게 맞춤
+        Add("amethyst_01", -2.0f, Floor, -3.3f, 0.5f, 20f);
+        Add("amethyst_02", 1.9f, Floor, -3.9f, 0.56f, -30f);
+        Add("amethyst_03", 2.35f, Floor, -2.7f, 0.52f, 60f);
+        Add("amethyst_04", -2.55f, Floor, -4.1f, 0.6f, 75f);
+        Add("stone_06", 1.45f, Floor, -2.35f, 0.7f, 40f);
         Add("woodbox", -1.55f, Floor, -4.55f, 0.32f, 15f);
         _visuals.Add(new RuleVisual { Model = "ov_pickaxe", Position = new WorldPosition(-1.25f, Floor, -2.5f), Scale = 0.75f, Yaw = 30f, Pitch = 18f });
         Add("ov_lantern", -0.95f, Floor, -5.3f, 0.5f, 0f);

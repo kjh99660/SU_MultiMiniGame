@@ -1,3 +1,8 @@
 newmtl woodbox
-Kd 0.659 0.459 0.361
+Kd 1.000 1.000 1.000
+map_Kd woodbox_C.png
+
+newmtl woodbox_iron
+Kd 1.000 1.000 1.000
+map_Kd minecart_C.png
 
