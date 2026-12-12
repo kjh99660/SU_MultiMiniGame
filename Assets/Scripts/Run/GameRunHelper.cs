@@ -89,6 +89,8 @@ public sealed class GameRunHelper
         // 광산 맵(광차)은 선로 양옆에 서 있던 프랍을 놓지 않는다(2026-12-12). 맵 장식은 CartRule이 그린다.
         if (room != 0) SpawnProps(stage);
         DressFloor(stage, room);
+        // 맵(바닥 등)도 툰 셰이더로. 외곽선은 없음(프랍은 SpawnProps에서 따로)
+        ToonLook.Apply(stage.gameObject, false);
 
         while (_slots.Count <= slot) _slots.Add(null);
         _slots[slot] = stage;
@@ -121,6 +123,7 @@ public sealed class GameRunHelper
 
             GameObject prop = Object.Instantiate(model, spots[i].transform, false);
             prop.name = key;
+            ToonLook.Apply(prop, true);
         }
     }
 
@@ -187,6 +190,7 @@ public sealed class GameRunHelper
     // 칸의 3D 오브젝트를 visuals로 맞춘다. 모델별로 풀을 두고, 이번 프레임에 쓰지 않은 것은 숨긴다.
     public void ShowVisuals(int slot, WorldPosition origin, List<RuleVisual> visuals)
     {
+        FireLight.Flicker();
         while (_visuals.Count <= slot) _visuals.Add(new Dictionary<string, List<GameObject>>());
         Dictionary<string, List<GameObject>> pools = _visuals[slot];
         _visualUsed.Clear();
@@ -489,7 +493,106 @@ public sealed class GameRunHelper
 
         GameObject item = Object.Instantiate(model);
         item.name = key;
+        float glow = GlowOf(key, out string glowMaterial);
+        ToonLook.Apply(item, HasOutline(key), glow, glowMaterial, 1.2f, IsUnlit(key));
+        // 횃불·등불·불꽃에는 점광원(일렁임)
+        FireLight.Attach(item, key);
         return item;
+    }
+
+    // ---- 툰 셰이더: 외곽선과 발광(2026-12-12) ----
+
+    // 외곽선을 그리지 않는 시각 모델(바닥·배경·판 위 표식·이펙트). 나머지(바위, 갱목, 적, 소품, 결계 마녀 등)는 외곽선
+    private static readonly string[] NoOutlinePrefixes =
+    {
+        "fx_", "ov_", "cart_", "mine_floor", "ch_backdrop", "runaway_warn", "runaway_rail", "runaway_chasm", "spectral_bolt", "wand_bolt",
+        "forge_seg", "forge_dot", "forge_mark", "forge_spark", "forge_smoke", "forge_steam", "forge_flame", "forge_plate_mark", "forge_gate", "forge_pointer",
+        "prison_cell", "prison_rune", "prison_note", "prison_rail", "prison_curb", "prison_notch", "prison_pin", "prison_trail", "prison_wisp", "prison_cross",
+        "boss_seal", "weak_point"
+    };
+
+    // 조명·그늘·후처리 색감에 묻히면 안 되는 판 위 색 표식(대장간 모루판 목표 호·바늘·주인 표식). 바탕색 그대로 그린다.
+    private static bool IsUnlit(string key)
+    {
+        return key.StartsWith("forge_gate", System.StringComparison.Ordinal)
+            || key.StartsWith("forge_pointer", System.StringComparison.Ordinal)
+            || key.StartsWith("forge_plate_mark", System.StringComparison.Ordinal);
+    }
+
+    private static bool HasOutline(string key)
+    {
+        for (int i = 0; i < NoOutlinePrefixes.Length; i++)
+        {
+            if (key.StartsWith(NoOutlinePrefixes[i], System.StringComparison.Ordinal)) return false;
+        }
+
+        return true;
+    }
+
+    // 스스로 빛나는 시각 모델과 세기(바탕색 × 세기). Bloom 임계값 1을 넘을 만큼 밝게 해 빛 번짐이 생긴다.
+    // material이 있으면 그 이름이 든 머티리얼만 빛난다(광산등 유리 등).
+    private static float GlowOf(string key, out string material)
+    {
+        material = null;
+        switch (key)
+        {
+            case "mine_timber": material = "lamp_glass"; return 2.2f;
+            case "amethyst_01":
+            case "amethyst_02":
+            case "amethyst_03":
+            case "amethyst_04": return 0.7f;
+            case "forge_flame": return 2.4f;
+            case "forge_spark": return 3f;
+            case "forge_blade_hot": return 1.3f;
+            case "forge_blade_over": return 1.8f;
+            case "forge_blade_warm": return 0.6f;
+            case "forge_blade_gold":
+            case "forge_seg_heat":
+            case "forge_seg_bandon":
+            case "forge_mark": return 0.9f;
+            case "forge_plate_mark_sword":
+            case "forge_plate_mark_wand": return 0.2f;
+            case "forge_seg_over": return 1.3f;
+            case "forge_dot_on": return 1.6f;
+            // 모루판 목표 호·바늘: 바탕색 그대로(IsUnlit) 조금 더 밝게. 함께 멈출 수 있을 때(ready)는 흰빛으로 번진다.
+            case "forge_gate_ready": return 0.9f;
+            case "forge_gate_sword":
+            case "forge_gate_wand":
+            case "forge_pointer_sword":
+            case "forge_pointer_wand": return 0.2f;
+            case "ov_orb": return 2.2f;
+            case "ov_beam": return 1.6f;
+            case "ov_wedge_glow": return 1.3f;
+            case "ov_pointer": return 0.8f;
+            case "prison_wisp": return 2.2f;
+            case "prison_rune_gold":
+            case "prison_rune_sword":
+            case "prison_rune_wand":
+            case "prison_rune_pip":
+            case "prison_note_0":
+            case "prison_note_1":
+            case "prison_note_2":
+            case "prison_trail_sword":
+            case "prison_trail_wand":
+            case "prison_trail_done":
+            case "prison_rail_gold":
+            case "prison_cell_cursor":
+            case "prison_cell_hit": return 1f;
+            case "prison_bell_gold":
+            case "prison_ghost":
+            case "prison_key": return 0.5f;
+            case "prison_ghost_gold": return 0.9f;
+            case "spectral_bolt":
+            case "wand_bolt": return 1.6f;
+            case "cart_jump_mark":
+            case "runaway_warn": return 1.6f;
+            case "cart_stop_arrow":
+            case "weak_point":
+            case "boss_seal": return 1f;
+            case "fx_finish": return 1.6f;
+            case "ch_prop_crystal": return 1f;
+            default: return FireLight.Glow(key, out material);
+        }
     }
 
     // 바닥 자리 표시: 납작한 원기둥 대신 테두리가 도톰한 고리(지름 1, 안쪽 0.72)와 가운데 작은 점
@@ -573,6 +676,8 @@ public sealed class GameRunHelper
     // 기본 머티리얼 대신 플레이어 프리팹과 같은 URP 머티리얼을 쓴다.
     private Material MarkerMaterial()
     {
+        // 툰 셰이더가 있으면 자기 색으로 은은하게 빛나는 머티리얼(Bloom과 맞물림)
+        if (_markerMaterial == null) _markerMaterial = ToonLook.Glow("RuleMarkerGlow", 0.9f);
         if (_markerMaterial == null)
         {
             PlayerUnit player = Resources.Load<PlayerUnit>("Prefabs/Player1");

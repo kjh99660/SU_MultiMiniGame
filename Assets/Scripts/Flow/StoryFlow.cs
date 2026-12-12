@@ -665,14 +665,27 @@ public sealed class StoryFlow
         return text;
     }
 
-    // 개발용: 지금 관문(결계)을 강제로 끝낸다. 판정 패키지에 강제 결과가 없어 남은 시간을 0으로 만들지 못하므로
-    // 실패는 시간을 크게 흘려보내고, 성공은 지원하지 않는다.
+    // 개발용(F2 성공, F3 실패): 지금 관문(결계)을 강제로 끝낸다.
+    // 성공: 판정 패키지에 강제 성공이 없어, 지금 방(결계면 결계 전체)의 결과(Result)를 리플렉션으로 Won으로 바꾼다.
+    //       다음 TickPlay에서 Journey.Tick이 그 결과를 읽어 평소처럼 부위 고르기·다음 관문(결계는 엔딩)으로 넘어간다.
+    // 실패: 시간을 크게 흘려보내 시간 초과로 끝낸다.
     public void Force(MinigameResult result)
     {
         if (Phase != Step.Play || Journey == null) return;
         if (result == MinigameResult.Failure)
         {
             for (int i = 0; i < 400 && Journey.Phase == JourneyPhase.Play; i++) Journey.Tick(1.0, default, default);
+            return;
         }
+
+        object room = (object)Journey.Boss ?? (object)Journey.Cart ?? (object)Journey.Classic ?? Journey.Branch;
+        if (room == null) return;
+
+        System.Reflection.PropertyInfo property = room.GetType().GetProperty("Result");
+        System.Reflection.MethodInfo setter = property?.GetSetMethod(true);
+        if (setter == null) return;
+
+        setter.Invoke(room, new object[] { CoopHell.Outcome.Won });
+        Main.Instance.Flow.Stages.Log("[개발] " + RoomTitle(Main.Instance.Flow.Run) + " 강제 성공");
     }
 }

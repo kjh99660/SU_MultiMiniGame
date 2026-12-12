@@ -21,9 +21,12 @@ public sealed class GameCameraHelper
     private const string SkyShader = "Skybox/Panoramic";
     private Material _sky;
     private string _skyName;
+    // 방별 화면 후처리(Volume). 하늘이 바뀌면 분위기도 바뀐다.
+    private readonly GameLookHelper _look = new GameLookHelper();
 
     public void Initialize()
     {
+        _look.Initialize();
         _settings = Resources.Load<GameCameraSettings>(SettingsPath);
         if (_settings != null) return;
 
@@ -44,6 +47,7 @@ public sealed class GameCameraHelper
         }
 
         main.rect = new Rect(0f, 0f, 1f, 1f);
+        GameLookHelper.Prepare(main);
         _cameras[0] = main;
     }
 
@@ -69,6 +73,7 @@ public sealed class GameCameraHelper
 
         GameObject cameraObject = new GameObject("SplitCamera" + slot);
         _cameras[slot] = cameraObject.AddComponent<Camera>();
+        GameLookHelper.Prepare(_cameras[slot]);
         return _cameras[slot];
     }
 
@@ -155,6 +160,7 @@ public sealed class GameCameraHelper
         if (name == _skyName) return;
 
         _skyName = name;
+        _look.SetSky(name);
         if (_sky != null) Object.Destroy(_sky);
         _sky = null;
         Material source = string.IsNullOrEmpty(name) ? null : Resources.Load<Material>(SkyPath + name + "_mat");
@@ -182,6 +188,17 @@ public sealed class GameCameraHelper
         }
 
         RenderSettings.skybox = _sky;
+    }
+
+    // 결계 중인지, 위험 정도(0~1). 화면 비네트 색과 맥박
+    public void SetMood(bool boss, float danger)
+    {
+        _look.SetMood(boss, danger);
+    }
+
+    public void TickLook(float deltaTime)
+    {
+        _look.Tick(deltaTime);
     }
 
     public void SetTint(float r, float g, float b, float strength)
@@ -246,6 +263,7 @@ public sealed class GameCameraHelper
     {
         Unbind();
 
+        _look.Shutdown();
         if (_ownsSettings && _settings != null) Object.Destroy(_settings);
         _settings = null;
         _ownsSettings = false;

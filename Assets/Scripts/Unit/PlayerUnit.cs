@@ -69,6 +69,10 @@ public sealed class PlayerUnit : MonoBehaviour
         _form.transform.localPosition = Vector3.down * HeightOffset / Mathf.Max(0.0001f, transform.localScale.y);
         _form.transform.localRotation = Quaternion.identity;
         _form.transform.localScale = Vector3.one * FormScale / Mathf.Max(0.0001f, transform.localScale.y);
+        // 툰 셰이더 + 외곽선, 횃불·랜턴이면 불 부분 발광과 점광원(2026-12-12)
+        float glow = FireLight.Glow(model.name, out string glowMaterials);
+        ToonLook.Apply(_form, true, glow, glowMaterials);
+        FireLight.Attach(_form, model.name);
         _formRenderers = _form.GetComponentsInChildren<Renderer>();
     }
 

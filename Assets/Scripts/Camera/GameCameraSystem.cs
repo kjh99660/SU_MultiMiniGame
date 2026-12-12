@@ -175,6 +175,14 @@ public sealed class GameCameraSystem
         _shakeLeft = time;
     }
 
+    // 화면 후처리 분위기: 결계 중인지, 위험 정도(0~1, 광차 체력 1·남은 시간 10초 이하)
+    public void SetMood(bool boss, float danger)
+    {
+        if (!IsInitialized) return;
+
+        Rig.SetMood(boss, danger);
+    }
+
     // 배경색을 tint 쪽으로 strength(0~1)만큼 물들인다. 방 안 구간 분위기(습격, 결전 등)
     public void SetTint(float r, float g, float b, float strength)
     {
@@ -239,6 +247,8 @@ public sealed class GameCameraSystem
             pitch += 2.3f * recoil * _kickScale;
             _kick = Math.Max(0f, _kick - deltaTime * 2.05f);
         }
+
+        Rig.TickLook(deltaTime);
 
         // 결계 돌파: 구역 기준점에서 마녀(뒤쪽 z 4.1) 가슴께를 낮게 내려다본다. 프로토타입 시야각 38
         Rig.SetMotion(x, y, back, pitch, _rulePose, _ruleEye, _ruleTarget, _ruleFov, _push, _pushTarget, 22f, 8f, 38f);

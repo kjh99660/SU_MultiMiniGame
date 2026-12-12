@@ -190,6 +190,27 @@ public sealed class GameFlowSystem
         PlaceActors();
         PlaySounds();
         PlayCues();
+        UpdateMood();
+    }
+
+    // 화면 후처리 분위기(GameLookHelper): 결계면 보라 비네트, 위험(광차 체력 1, 남은 시간 10초 이하)이면 붉은 맥박
+    private void UpdateMood()
+    {
+        bool playing = Phase == GamePhase.Playing;
+        bool boss = playing && Mode == GameMode.Campaign && Story.IsBoss;
+        float danger = 0f;
+        if (playing && Mode == GameMode.Campaign && Story.Playing)
+        {
+            if (Story.TimeLeft <= 10f) danger = 0.35f + 0.65f * (1f - Story.TimeLeft / 10f);
+            int active = Run.ActiveSlot;
+            if (active >= 0 && active < Run.SlotCount && Run.GetRule(active) is IRuleHud hud && hud.HealthMax > 0 && hud.Health == 1) danger = 1f;
+        }
+        else if (playing && Mode == GameMode.Arcade && Arcade.Phase == ArcadePhase.Play && Arcade.Clock <= 5f)
+        {
+            danger = 0.35f + 0.65f * (1f - Arcade.Clock / 5f);
+        }
+
+        Main.Instance.Camera.SetMood(boss, danger);
     }
 
     // 입력을 받는 칸 규칙의 연출 신호(큰 글자, 흔들림, 번쩍임, 멈춤, 플레이어 반응, 음악 낮춤). 다른 칸 신호는 버린다.

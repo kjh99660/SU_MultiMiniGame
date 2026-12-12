@@ -21,6 +21,8 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private const float ViewFar = 36f;
     private const float CameraScale = 0.5f;
     private const float ModelScale = 0.55f;
+    // 낭떠러지 모델(runaway_chasm, 크기 1)은 테두리 레일 토막이 0.34~0.39 높이라 그대로 두면 선로(위 0.25)보다 떠 보인다. 선로 높이에 맞춰 내린다.
+    private const float ChasmY = -0.14f;
     // 유령 해골(수문장)은 다른 적보다 크게 그린다. 판정 범위는 그대로
     private const float GateScale = 1.5f;
     private const float CartFloor = 0.45f;
@@ -561,7 +563,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
                     {
                         if (!h.Covers(j)) continue;
                         float lx = LaneX(j);
-                        Add(visuals, "runaway_chasm", lx, 0f, z, 1f);
+                        Add(visuals, "runaway_chasm", lx, ChasmY, z, 1f);
                         if (!h.Warning) continue;
 
                         // 함께 도약 표식: 도약할 수 있으면 금빛, 아직이면 빨간 화살

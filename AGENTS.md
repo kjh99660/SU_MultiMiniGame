@@ -162,6 +162,14 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 방, 마녀의 회전 결계, 아케이드 모두 `ShowSingle`로 전체 화면 한 칸을 씁니다. 결계가 돌면 정면 구역으로 카메라를 옮깁니다. `ShowSplit`(분할)과 `Highlight`는 남아 있지만 지금은 쓰지 않습니다.
 - 환경별 값과 배경색은 `Assets/Resources/Camera/GameCameraSettings.asset`에 있습니다. 설정의 `Target`은 미니게임 기준점에서의 상대 위치입니다.
 
+### 화면 룩: 후처리와 툰 셰이더 (2026-12-12)
+
+- 후처리: `GameLookHelper`(Camera, `GameCameraHelper`가 소유)가 코드로 전역 `Volume`(우선순위 10)을 만들어 씬 기본 볼륨 위에 덮습니다. 톤 매핑 ACES, Bloom(임계값 1), 색 보정, 스플릿 토닝, 비네트. 방 분위기는 하늘 이름(sky_mine·sky_forge·sky_prison)을 따라 0.6초에 걸쳐 바뀌고, 결계는 보라 비네트, 위험(광차 체력 1, 남은 시간 10초 이하, 아케이드 5초 이하)은 붉은 맥박입니다(`GameFlowSystem.UpdateMood` → `Camera.SetMood`).
+- 안티에일리어싱: `Assets/Settings/PC_RPAsset`·`Mobile_RPAsset`의 MSAA 4x. 코드로 만든 카메라도 `GameLookHelper.Prepare`로 후처리를 켭니다.
+- 툰 셰이더: `Assets/Resources/Shaders/SU_Toon.shader`(셀 명암 두 단계, 림 라이트, 발광, 화면 픽셀 단위 외곽선). `ToonLook.Apply`가 런타임에 모델 머티리얼을 같은 색·텍스처의 툰 머티리얼로 바꿉니다. 맵(외곽선 없음), 프랍·플레이어 형태(외곽선), 시각 모델(`GameRunHelper.HasOutline`, 발광은 `GameRunHelper.GlowOf`), 바닥 표식·화살표(자기 색으로 빛남). 셰이더를 못 쓰면 원래 머티리얼로 그립니다.
+- 새 모델을 추가할 때: 바닥·배경·판 위 표식이면 `NoOutlinePrefixes`에, 빛나야 하면 `GlowOf`에 이름을 넣습니다.
+- 횃불류 조명: `FireLight`(Run)가 감옥 벽 횃불, 광산등(갱목), 불꽃, 횃불·랜턴 형태에 그림자 없는 점광원을 자식으로 붙이고, `GameRunHelper.ShowVisuals`가 프레임마다 일렁이게 합니다. 불이 있는 모델을 새로 넣으면 `FireLight.TryGet`·`Glow`에 추가합니다.
+
 ### 플레이어 형태와 유닛 (`Assets/Scripts/Data`, `Assets/Scripts/Unit`)
 
 - 플레이어 상태는 `GameDataSystem.Players`(`PlayerData`: 형태 Id, 강화 레벨)에 있습니다. 형태와 프랍 표, 방 패배 변신 일정은 `Data/FormCatalog.cs`에 있습니다(프로토타입 표 그대로).
