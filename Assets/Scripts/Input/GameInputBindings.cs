@@ -8,9 +8,11 @@ public sealed class PlayerInputBinding
     public string[] Left;
     public string[] Right;
     public string[] Interact;
-    // 보조 축. 1P는 광차 1인칭 구간의 속도(E 가속 / Q 감속), 2P는 선로 전환(K 다음 선로 / I 이전 선로)
+    // 보조 축. 1P는 광차 1인칭 구간의 속도(E 가속, Q는 시간 정지로 옮김), 2P는 선로 전환(K 다음 선로 / I 이전 선로)
     public string[] AuxPlus;
     public string[] AuxMinus;
+    // 스토리 원정의 시간 정지(기획 패키지 FreezeClock). 1P Q·왼쪽 SHIFT, 2P /·오른쪽 SHIFT
+    public string[] Freeze;
     // 아케이드 공동 소모품. 1 = 도깨비 돋보기, 2 = 서리 모래시계
     public string[] Item1;
     public string[] Item2;
@@ -30,7 +32,8 @@ public static class GameInputBindings
             Right = new[] { "<Keyboard>/d" },
             Interact = new[] { "<Keyboard>/space" },
             AuxPlus = new[] { "<Keyboard>/e" },
-            AuxMinus = new[] { "<Keyboard>/q" },
+            AuxMinus = new string[0],
+            Freeze = new[] { "<Keyboard>/q", "<Keyboard>/leftShift" },
             Item1 = new[] { "<Keyboard>/1", "<Keyboard>/numpad1" },
             Item2 = new[] { "<Keyboard>/2", "<Keyboard>/numpad2" }
         },
@@ -45,6 +48,7 @@ public static class GameInputBindings
             Interact = new[] { "<Keyboard>/enter", "<Keyboard>/numpadEnter" },
             AuxPlus = new[] { "<Keyboard>/k", "<Keyboard>/pageDown" },
             AuxMinus = new[] { "<Keyboard>/i", "<Keyboard>/pageUp" },
+            Freeze = new[] { "<Keyboard>/slash", "<Keyboard>/rightShift" },
             Item1 = new string[0],
             Item2 = new string[0]
         }

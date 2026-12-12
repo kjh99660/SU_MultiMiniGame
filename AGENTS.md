@@ -20,19 +20,21 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 기획 원본은 「2인협동_미니게임_로그라이크_기획안_20261130.pdf」(버전 0.1, 회의일 2026-11-30)이며 저장소에는 포함되어 있지 않습니다.
 `DESIGN.md`와 원본이 다르면 원본과 팀의 최신 결정이 우선합니다.
 
+**2026-12-12부터 스토리 원정(캠페인)의 규칙은 기획자가 준 유니티 포팅 패키지(CoopHell)의 순수 C# 판정 코드와 `rules.json`이 기준입니다.** 패키지 Runtime 코드는 `Assets/Scripts/CoopHell`에 고치지 않고 그대로 넣었고(네임스페이스 `CoopHell`, 이 저장소의 유일한 네임스페이스 예외), 규칙 데이터는 `Assets/Resources/CoopHell/rules.json`입니다. 규칙을 바꿀 때는 기획자에게 새 패키지를 받아 두 곳을 통째로 바꿉니다. 패키지의 연출 코드(ArcadePlaytest, MoonActor, 셰이더, Editor)는 쓰지 않고 우리 Flow·맵·HUD가 화면을 맡습니다.
+
 **2026-12-05부터 게임 규칙의 기준은 기획자가 만든 프로토타입 HTML(「협동 게임 지옥」, co-op-hell)입니다.** 저장소에는 포함되어 있지 않으며, 규칙과 수치를 옮길 때 코드 주석에 원본 함수 이름(`buildForge`, `bossBattle` 등)을 남깁니다. 프로토타입에서 추출한 이미지, 음악, 메시는 `Assets/Reference`와 `Assets/Resources/Forms`에 있습니다.
 
 ## 저장소 현황
 
 - 엔진: Unity `6000.3.26f1` (`ProjectSettings/ProjectVersion.txt`)
 - 렌더 파이프라인: URP `17.3.0`
-- 입력: Input System `1.20.0`. 플레이어 입력은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + SPACE, 2P 방향키 + Enter. 보조 축 1P Q/E, 2P I/K(PageUp/PageDown), 아케이드 소모품 1P 1·2). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
+- 입력: Input System `1.20.0`. 플레이어 입력은 `Assets/Scripts/Input/GameInputBindings.cs`에 모은 경로로 코드에서 액션을 만듦 (1P WASD + SPACE, 2P 방향키 + Enter. 보조 축 1P E, 2P I/K(PageUp/PageDown), 시간 정지 1P Q·왼쪽 SHIFT, 2P /·오른쪽 SHIFT, 아케이드 소모품 1P 1·2). `Assets/InputSystem_Actions.inputactions`는 템플릿 기본값에 Player 맵의 `Menu` 액션만 추가한 상태이며 프로젝트 전역 액션으로 등록됨. 게임 코드는 이 에셋에서 `Menu`만 읽음
 - 테스트: Unity Test Framework `1.6.0` 설치됨, 테스트 코드는 아직 없음
 - 씬: `Assets/Scenes/SampleScene.unity` 하나 (템플릿 기본 씬). `Main`은 `MainFlow` 오브젝트에 배치됨
 - 게임 코드: `Assets/Scripts`에 프로토타입 기준 캠페인(미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계)과 아케이드 원정(관문 3개 → 최종전, 상점, 길목 이벤트, 소모품), 형태(무기와 프랍)와 강화, 연출 타이밍, 컷씬, 카메라 환경이 있음. 캠페인 세 방(2026-12-07 새 시안 기준)과 아케이드 관문 5종을 옮겼음. 화면 UI는 HUD와 대사·안내 문구(소개 카드, 큰 글자, 마녀 말풍선, 아케이드 진행 기록)만 있고 연출 화면은 없음. 로그(`[Run]`)도 그대로 남김
 - 모드: `Main` 인스펙터의 `Mode`(Campaign / Arcade)로 고름
 
-어셈블리 정의와 네임스페이스는 쓰지 않습니다 (전부 `Assembly-CSharp`, 전역 네임스페이스).
+어셈블리 정의와 네임스페이스는 쓰지 않습니다 (전부 `Assembly-CSharp`, 전역 네임스페이스). 예외는 기획 패키지를 그대로 넣은 `Assets/Scripts/CoopHell`(네임스페이스 `CoopHell`)뿐입니다. 이름이 겹치는 타입(`FormTools` 등)은 전역 쪽이 먼저 잡히므로 패키지 타입이 필요하면 `CoopHell.`을 붙입니다.
 새 구조를 도입할 때는 이 파일의 이 절을 함께 갱신합니다.
 
 ## 코드 구조
@@ -71,7 +73,8 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 | 하위 객체 | 파일 | 역할 |
 | --- | --- | --- |
-| `RunFlow` | `Flow/RunFlow.cs` | 캠페인 단계(`StageIndex`), 칸별 규칙과 맵 정보, 방 남은 시간, 방별 패배 횟수 |
+| `StoryFlow` | `Flow/StoryFlow.cs` | 스토리 원정(캠페인). 기획 패키지 `CoopHell.Expedition`을 구동: 소개 카드(SPACE 또는 ENTER 한 번) → 3·2·1 → 플레이(0.05초 이하로 나눠 진행) → 부위 고르기/실패 변이 → 다음 관문, 결계(BossRoom) 구역 회전·형태 교정·시간 정지, 일반/진 엔딩. 맵과 화면은 관문 종류마다 뷰(`CartRule`, `ForgeRule`, `PrisonRule`, `BoardRule`)를 칸에 넣어 그림 |
+| `RunFlow` | `Flow/RunFlow.cs` | 단계(`StageIndex`), 칸별 규칙(뷰)과 맵 정보, 지금 입력을 받는 칸 |
 | `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 회전 결계(보스). 구역 회전, 예고, 저주, 제한시간 |
 | `CutsceneFlow` | `Flow/CutsceneFlow.cs` | 인트로·아웃트로 컷씬(장면, 자동 넘김, 리버스 인외! 시각). 화면은 `CutscenePresenter` → `CutsceneView`, 그림은 `Resources/Cutscene` |
 | `WitchOverview` | `Flow/WitchOverview.cs` | 결계 전경 모형(진입 연출, 회전 중 마녀가 다음 구역을 가리킴). 그리기 칸 3, 카메라 위치, 이름표 화면 좌표 |
@@ -80,6 +83,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 | `ArcadeFlow` | `Flow/ArcadeFlow.cs` | 아케이드 원정. 경로, 체력, 금화, 점수, 상점, 길목 이벤트, 소모품과 유물, 최종전 |
 | `GameRunHelper` | `Run/GameRunHelper.cs` | 방 맵 프리팹, 프랍 모델, 바닥 자리 표시 생성 (Unity 의존) |
 
+- **2026-12-12부터 캠페인은 `StoryFlow`가 진행합니다.** 아래 `WitchHouse`·`SequenceFlow`·패배 변신 설명은 이전 캠페인 기준이며 코드는 남아 있지만 캠페인에서는 쓰지 않습니다. 판정·시간·부위·변이는 모두 패키지(`Expedition`, `CartRoom`, `ForgeRoom`, `PrisonRoom`, `Match`, `BossRoom`)가 하고, 뷰는 그 상태를 읽어 맵에 그리기만 합니다(`Sync`에서 효과 연출). 패키지 좌표는 판 픽셀(960×540)이며 뷰가 월드 좌표로 바꿉니다. 시간 정지 키: 1P Q·왼쪽 SHIFT, 2P /·오른쪽 SHIFT(`PlayerInput.Freeze`). 패키지 효과음 이름 중 `SoundSynth`에 없는 것은 `Resources/Audio/Effects`의 WAV를 씁니다.
 - 캠페인: 미친 폭주 광차(0) → 대장간(1) → 지하 감옥(2) → 마녀의 회전 결계(3). 맵 프리팹은 `Assets/Resources/Minigames/Minigame1~3`(광산, 대장간, 감옥)입니다. 아케이드는 `Arcade`(관문), `ArcadeBoss`(최종전)를 씁니다.
 - 방 성공: 강화 연출 → 두 플레이어 강화 +1(최대 3) → 다음 방. 방 패배(시간 초과 포함): 패배 변신 연출 → 방마다 정해진 한 명이 프랍으로 바뀜(강화 0) → 다음 방.
 - 시작: 원정을 새로 시작하면 인트로 컷씬(`GamePhase.Cutscene`) 뒤 첫 방. 컷씬 중에는 1P·2P 입력을 받아(`GameFlowSystem.WantsInput`) SPACE·ENTER로 넘기고, ESC는 일시정지 대신 건너뛰기입니다.

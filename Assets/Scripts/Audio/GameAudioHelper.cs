@@ -2,12 +2,13 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // 소리를 내는 Unity 의존 코드. GameAudioSystem이 소유한다.
-// 효과음은 시작할 때 SoundSynth로 모두 합성해 AudioClip으로 만들어 둔다.
+// 효과음은 시작할 때 SoundSynth로 모두 합성해 AudioClip으로 만들어 둔다. 합성 목록에 없는 이름은 Resources/Audio/Effects의 WAV를 쓴다.
 // 음악은 곡마다 AudioSource를 하나씩 두고, 바꿀 때 이전 곡은 멈춘 자리를 기억했다가 다시 그 자리부터 튼다(프로토타입과 같음).
 public sealed class GameAudioHelper
 {
     private const string CastlePath = "Audio/castle";
     private const string BattlePath = "Audio/battle";
+    private const string EffectPath = "Audio/Effects/";
     // 프로토타입 음악 전환 시간(초)
     private const float FadeIn = 0.12f;
     private const float FadeOut = 0.07f;
@@ -66,6 +67,16 @@ public sealed class GameAudioHelper
         return clip;
     }
 
+    // 합성하지 않는 효과음은 기획 패키지가 준 WAV(Resources/Audio/Effects/이름)를 쓴다.
+    private AudioClip LoadEffect(string name)
+    {
+        if (System.Array.IndexOf(SoundSynth.All, name) >= 0) return null;
+
+        AudioClip clip = Resources.Load<AudioClip>(EffectPath + name);
+        if (clip != null) _clips[name] = clip;
+        return clip;
+    }
+
     // 씬에 AudioListener가 없을 때만 자기 것을 켠다. 씬 카메라에 있으면 끈다(리스너가 두 개면 경고가 난다).
     public void EnsureListener()
     {
@@ -87,8 +98,8 @@ public sealed class GameAudioHelper
     {
         if (_effects == null) return;
 
-        if (!_clips.TryGetValue(name, out AudioClip clip)) clip = CreateClip(name);
-        _effects.PlayOneShot(clip);
+        if (!_clips.TryGetValue(name, out AudioClip clip)) clip = LoadEffect(name) ?? CreateClip(name);
+        if (clip != null) _effects.PlayOneShot(clip);
     }
 
     public void Tick(float deltaTime, MusicTrack track, float volume, float wheels)

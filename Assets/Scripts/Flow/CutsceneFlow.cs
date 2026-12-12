@@ -4,8 +4,10 @@ public enum CutsceneKind
 {
     // 캠페인(원정) 시작 전 이야기: 성문 앞 → 왕좌의 방 → 리버스 인외! → 검과 지팡이로
     Intro,
-    // 마녀의 회전 결계 승리 뒤: 마녀가 놀라고 달아남 → TO BE CONTINUED...
-    Outro
+    // 마녀의 회전 결계 승리 뒤(일반 엔딩, 부위 10개 미만): 마녀가 놀라고 달아남 → 두 물건의 약속 → 회수 수
+    Outro,
+    // 진 엔딩(부위 10/10): 승리 → 함께 세기 → 하이파이브 → 매복
+    TrueOutro
 }
 
 // 컷씬 한 장면. 그림은 Resources/Cutscene/<Art>
@@ -57,23 +59,39 @@ public sealed class CutsceneFlow
     // 자동으로 넘어간 바로 그 순간의 키 입력은 떠나는 장면 몫으로 본다.
     private const float AutoGuard = 0.21f;
 
+    // 새 기획 패키지(rules.json storyboard, 2026-12-12)의 대사와 시간(밀리초 → 초)
     public static readonly CutsceneShot[] IntroShots =
     {
-        new CutsceneShot("swordsman", "intro_swordsman", "intro_doors", null, "성문 앞", "검사", "sword", "드디어 마지막 보스만 남았군...", 4.8f),
-        new CutsceneShot("mage", "intro_mage", "intro_doors", null, "성문 앞", "마법사", "wand", "이 앞에 마녀는 내가 마무리하겠어!", 5.15f),
-        new CutsceneShot("throne", "intro_witch_throne", null, null, "왕좌의 방", "마녀", "witch", "반가워 용사 듀오! 검사와 마법사라... 강해보이는 조합이네", 4.15f),
-        new CutsceneShot("charge", "intro_witch_charge", null, null, "왕좌의 방", "검사 & 마법사", "both", "닥쳐라 바로 죽여주지!!!", 2f),
-        new CutsceneShot("cast", "intro_witch_cast", null, null, "왕좌의 방", "마녀", "witch", "리버스 인외!", 3.3f),
-        new CutsceneShot("witch-taunt", "intro_witch_taunt", null, null, "왕좌의 방", "마녀", "witch", "후훗 재밌는 모습이 되었네?\n다시 원래 모습으로 돌아오고싶다면 내 미니게임들을 통과해봐.", 5.15f),
-        new CutsceneShot("reveal", "intro_landing", null, "reveal_models", "왕좌 아래", "검 & 지팡이", "both", "이런 모습으로 어디까지 통과할 수 있을까...", 4.4f)
+        new CutsceneShot("swordsman", "intro_swordsman", "intro_doors", null, "성문 앞", "검사", "sword", "문은 내가 열게. 넌 뒤에서…", 2.52f),
+        new CutsceneShot("mage", "intro_mage", "intro_doors", null, "성문 앞", "마법사", "wand", "또 혼자 가려고? 셋에 같이 뛰어!", 2.87f),
+        new CutsceneShot("throne", "intro_witch_throne", null, null, "왕좌의 방", "마녀", "witch", "어머, 그럼 내가 세어 줄까?", 2.47f),
+        new CutsceneShot("charge", "intro_witch_charge", null, null, "왕좌의 방", "검사", "sword", "간다! 하나, 둘…", 1.56f),
+        new CutsceneShot("cast", "intro_witch_cast", null, null, "왕좌의 방", "마녀", "witch", "셋! 리버스 인외!", 2.72f),
+        new CutsceneShot("witch-taunt", "intro_witch_taunt", null, null, "왕좌의 방", "마녀", "witch", "둘이 한 판 이길 때마다 한 조각씩 돌려줄게.", 3.42f),
+        new CutsceneShot("reveal", "intro_landing", null, "reveal_models", "왕좌 아래", "검사", "sword", "잠깐. 나 지금 칼자루로 서 있어?", 2.96f),
+        new CutsceneShot("reveal-reply", "intro_landing", null, "reveal_models", "왕좌 아래", "마법사", "wand", "손부터 찾자. 이기면 하이파이브해야지!", 3.1f)
     };
 
     public static readonly CutsceneShot[] OutroShots =
     {
-        new CutsceneShot("outro-witch-shock", "outro_witch_shock", null, "outro_models", "왕좌의 방", "마녀", "witch", "이..이럴수가 어떻게 그 모습으로 여기까지 오다니... 이게 협동의 힘...?", 6.2f),
-        new CutsceneShot("outro-witch-flee", "outro_witch_flee", null, null, "왕좌의 방", "마녀", "witch", "다음에는 더 어려운 게임들과 다양한 마법들을 준비해주지...!", 5.3f),
-        new CutsceneShot("outro-title", null, null, null, null, null, null, null, 0f, "TO BE CONTINUED...")
+        new CutsceneShot("outro-witch-shock", "outro_witch_shock", null, "outro_models", "왕좌의 방", "마녀", "witch", "아직 조각도 다 못 모았잖아?!", 2.88f),
+        new CutsceneShot("outro-witch-flee", "outro_witch_flee", null, null, "왕좌의 방", "마녀", "witch", "나머지는… 다음에 줄게! 안녕!", 2.8f),
+        new CutsceneShot("outro-duet", "intro_landing", null, "outro_models", "왕좌 아래", "검사", "sword", "야, 약속한 하이파이브는?", 2.27f),
+        new CutsceneShot("outro-clink", "intro_landing", null, "outro_models", "왕좌 아래", "마법사", "wand", "이렇게 하면 되지. 짠!", 3.16f),
+        new CutsceneShot("outro-title", null, null, null, null, null, null, null, 0f, "다음엔 얼굴까지!")
     };
+
+    public static readonly CutsceneShot[] TrueOutroShots =
+    {
+        new CutsceneShot("outro-true-victory", "true_ending_victory", null, null, "왕좌의 방", "검사", "sword", "됐다! 두 손 다 돌아왔어!", 2.84f),
+        new CutsceneShot("outro-fives", "intro_landing", null, "reveal_models", "예배당", "마법사", "wand", "그럼 약속 지켜야지. 하나, 둘…", 2.45f),
+        new CutsceneShot("outro-five", "intro_landing", null, "reveal_models", "예배당", "검사와 마법사", "both", "셋!", 2.66f),
+        new CutsceneShot("outro-true-ambush", "true_ending_ambush", null, null, "그들의 등 뒤", "???", "witch", "이번엔… 우리 차례군.", 4.6f),
+        new CutsceneShot("outro-true-end", null, null, null, null, null, null, null, 0f, "둘이서 해냈다! 진 엔딩")
+    };
+
+    // 끝 제목 아래 한 줄(일반 엔딩: 신체 부위 회수 수). StoryFlow가 정한다.
+    public string Subtitle;
 
     public bool IsPlaying;
     public CutsceneKind Kind;
@@ -86,7 +104,7 @@ public sealed class CutsceneFlow
 
     private float _sinceAuto = 99f;
 
-    public CutsceneShot[] Shots => Kind == CutsceneKind.Intro ? IntroShots : OutroShots;
+    public CutsceneShot[] Shots => Kind == CutsceneKind.Intro ? IntroShots : Kind == CutsceneKind.TrueOutro ? TrueOutroShots : OutroShots;
     public CutsceneShot Shot => IsPlaying && Page >= 0 && Page < Shots.Length ? Shots[Page] : null;
     public bool IsCast => Shot != null && Shot.Id == "cast";
 

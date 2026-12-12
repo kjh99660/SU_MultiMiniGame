@@ -94,6 +94,15 @@ public static class FormCatalog
         }
     };
 
+    // 기획 패키지(CoopHell) 스토리 원정에서만 나오는 변이 형태. 자리(seat)는 rules.json mutations를 따른다.
+    public static readonly FormDefinition[] StoryForms =
+    {
+        new FormDefinition("magnet", "자석", FormRole.Player1, FormAbility.Pull),
+        new FormDefinition("drum", "큰북", FormRole.Player2, FormAbility.Charge),
+        new FormDefinition("umbrella", "우산", FormRole.Player2, FormAbility.Guard),
+        new FormDefinition("pan", "프라이팬", FormRole.Player1, FormAbility.Guard)
+    };
+
     // 방 번호 순서의 패배 변신 일정(새 시안 2026-12-07)
     public static readonly FailureStep[][] Failures =
     {
@@ -120,6 +129,11 @@ public static class FormCatalog
             {
                 if (RoomProps[room][i].Id == id) return RoomProps[room][i];
             }
+        }
+
+        for (int i = 0; i < StoryForms.Length; i++)
+        {
+            if (StoryForms[i].Id == id) return StoryForms[i];
         }
 
         return null;

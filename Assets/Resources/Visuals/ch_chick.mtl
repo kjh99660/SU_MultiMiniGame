@@ -1,0 +1,24 @@
+newmtl c0
+Kd 0.094 0.118 0.169
+
+newmtl c1
+Kd 0.353 0.424 0.514
+
+newmtl c2
+Kd 0.604 0.788 0.933
+
+newmtl c3
+Kd 0.718 0.565 0.439
+
+newmtl c4
+Kd 0.894 0.973 1.000
+
+newmtl c5
+Kd 1.000 0.510 0.196
+
+newmtl c6
+Kd 1.000 0.537 0.231
+
+newmtl c7
+Kd 1.000 0.549 0.455
+

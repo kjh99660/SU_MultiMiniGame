@@ -208,6 +208,8 @@ public sealed class HudView : IUIView<HudModel>
         UIBuild.Show(_hintPanel, !string.IsNullOrEmpty(model.Hint));
         UIBuild.Set(_hint, model.Hint);
 
+        UIBuild.Show(_player1.transform.parent, model.PlayerPanels);
+        UIBuild.Show(_player2.transform.parent, model.PlayerPanels);
         UIBuild.Set(_player1, model.Player1);
         UIBuild.Set(_player2, model.Player2);
         ShowLevels(_levels1, model.Level1, model.LevelMax);

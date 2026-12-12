@@ -36,8 +36,10 @@ public struct PlayerInput
     // 공동 소모품 키를 이번 프레임에 눌렀다.
     public bool Item1;
     public bool Item2;
+    // 시간 정지 키를 이번 프레임에 눌렀다(스토리 원정).
+    public bool Freeze;
 
-    public bool HasAny => X != 0f || Y != 0f || Action || Held || Release || Aux != 0f || AuxPlus || AuxMinus || Item1 || Item2;
+    public bool HasAny => X != 0f || Y != 0f || Action || Held || Release || Aux != 0f || AuxPlus || AuxMinus || Item1 || Item2 || Freeze;
 }
 
 public struct GameInputCommand
@@ -118,6 +120,14 @@ public sealed class GameInputSystem : ICommandQueue
         _buttons[playerIndex].AuxMinus = auxMinus;
         _buttons[playerIndex].Item1 = item1;
         _buttons[playerIndex].Item2 = item2;
+    }
+
+    // GameInputHelper가 매 프레임 시간 정지 키 상태를 넣는다.
+    public void SetFreeze(int playerIndex, bool pressed)
+    {
+        if (!IsValidPlayer(playerIndex)) return;
+
+        _buttons[playerIndex].Freeze = pressed;
     }
 
     private bool IsValidPlayer(int playerIndex)

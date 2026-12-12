@@ -3,11 +3,13 @@
 public sealed class PausePresenter : IPresenter
 {
     private const string CampaignRules =
-        "캠페인   미친 폭주 광차 → 펄펄 대장간 → 지하 감옥 → 마녀의 회전 결계\n" +
-        "방 성공   두 사람 모두 강화 +1 (최대 3). 그 뒤 마녀가 한 명을 그 방의 프랍으로 바꿔요(강화 유지).\n" +
-        "방 실패   시간이 다 되거나 실패하면 마녀가 방마다 정해진 순서로 한 명을 프랍으로 바꿔요. 바뀐 사람은 강화 0이 되고, 프랍마다 판정이 달라져요.\n" +
-        "마녀의 회전 결계   90초 안에 세 구역에서 2번씩 성공하면 승리. 지금 형태로 판정하고, 정면 구역만 움직여요. 한 구역에 11.5초(대장간 17초, 광차는 1번 성공 뒤 22초)가 지나거나 광차 밖에서 성공하면 마녀가 결계를 돌려요. 간수 야바위 중에는 돌지 않아요. 저주는 최대 3번이고 강화는 유지돼요.\n" +
-        "결계 실패   「결계 재도전」(형태와 강화 유지) 또는 「처음부터 다시」를 골라요.";
+        "원정   폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계. 시작할 때마다 신체 부위가 나뉘는 길이 달라져요\n" +
+        "관문 시작   소개 카드에서 SPACE 또는 ENTER를 한 번 눌러요\n" +
+        "관문 성공   두 사람이 돌려받을 신체 부위를 하나씩 골라요\n" +
+        "관문 실패   부위 없이 다음 관문으로 가고, 한 사람이 변이해요. 변이가 있으면 다음 관문이 갈림길 보드로 바뀌어요\n" +
+        "시간 정지   1P Q·왼쪽 SHIFT, 2P /·오른쪽 SHIFT. 5초 동안 멈춰요(남은 시간이 적으면 자동)\n" +
+        "마녀의 회전 결계   세 구역을 모두 봉인하면 승리. 구역을 봉인할 때마다 부위를 하나씩 돌려받아요. 실패하면 결계 직전 상태로 재도전\n" +
+        "결말   부위를 모두 돌려받으면 진 엔딩, 아니면 일반 엔딩";
 
     private const string ArcadeRules =
         "원정   무작위 관문 3개 → 최종전 「마녀의 역류」. 공용 체력 3\n" +
@@ -69,10 +71,10 @@ public sealed class PausePresenter : IPresenter
         model.Rules = CampaignRules;
         if (run.SlotCount == 0) return model;
 
-        IMinigameRule rule = run.GetRule(run.IsBoss ? flow.Witch.Sector : 0);
+        IMinigameRule rule = run.GetRule(flow.Story.ActiveSector);
         if (rule == null) return model;
 
-        model.Room = (run.IsBoss ? "마녀의 회전 결계 · 정면 구역 · " : (run.StageIndex + 1) + "번째 방 · ") + rule.Name;
+        model.Room = (flow.Story.IsBoss ? "마녀의 회전 결계 · 정면 구역 · " : flow.Story.CycleLabel + " · ") + rule.Name;
         model.Icon = RunFlow.IconOf(rule);
         if (rule is IRuleBrief brief)
         {

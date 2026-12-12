@@ -22,6 +22,7 @@ public sealed class GameInputHelper
     private InputAction[] _auxMinus;
     private InputAction[] _item1;
     private InputAction[] _item2;
+    private InputAction[] _freeze;
 
     public void Initialize(ICommandQueue queue)
     {
@@ -88,6 +89,7 @@ public sealed class GameInputHelper
         _auxMinus = new InputAction[count];
         _item1 = new InputAction[count];
         _item2 = new InputAction[count];
+        _freeze = new InputAction[count];
 
         for (int i = 0; i < count; i++)
         {
@@ -115,6 +117,7 @@ public sealed class GameInputHelper
             _auxMinus[i] = CreatePlayerButton(prefix + "AuxMinus", binding.AuxMinus);
             _item1[i] = CreatePlayerButton(prefix + "Item1", binding.Item1);
             _item2[i] = CreatePlayerButton(prefix + "Item2", binding.Item2);
+            _freeze[i] = CreatePlayerButton(prefix + "Freeze", binding.Freeze);
         }
     }
 
@@ -218,6 +221,7 @@ public sealed class GameInputHelper
 
             float aux = (Down(_auxPlus[i]) ? 1f : 0f) - (Down(_auxMinus[i]) ? 1f : 0f);
             input.SetExtras(i, aux, Pressed(_auxPlus[i]), Pressed(_auxMinus[i]), Pressed(_item1[i]), Pressed(_item2[i]));
+            input.SetFreeze(i, Pressed(_freeze[i]));
 
             if (_moves[i] == null) continue;
 
@@ -258,6 +262,7 @@ public sealed class GameInputHelper
                 DisposePlayerButton(_auxMinus[i]);
                 DisposePlayerButton(_item1[i]);
                 DisposePlayerButton(_item2[i]);
+                DisposePlayerButton(_freeze[i]);
             }
         }
 
@@ -273,6 +278,7 @@ public sealed class GameInputHelper
         _auxMinus = null;
         _item1 = null;
         _item2 = null;
+        _freeze = null;
 
         if (_menu != null)
         {

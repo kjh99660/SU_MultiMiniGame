@@ -79,7 +79,8 @@ public sealed class GameRunHelper
         Vector3 origin = new Vector3(slot * SlotSpacing, 0f, 0f);
         MinigameStage stage = Object.Instantiate(prefab, origin, Quaternion.identity);
         stage.name = prefab.name;
-        SpawnProps(stage);
+        // 광산 맵(광차)은 선로 양옆에 서 있던 프랍을 놓지 않는다(2026-12-12). 맵 장식은 CartRule이 그린다.
+        if (room != 0) SpawnProps(stage);
 
         while (_slots.Count <= slot) _slots.Add(null);
         _slots[slot] = stage;
@@ -543,6 +544,16 @@ public sealed class GameRunHelper
         }
 
         _hitboxes.Clear();
+    }
+
+    // 기획 패키지의 원정 규칙(Resources/CoopHell/rules.json). 형식이 맞지 않으면 예외로 알린다.
+    public CoopHell.Rules LoadStoryRules()
+    {
+        TextAsset asset = Resources.Load<TextAsset>("CoopHell/rules");
+        if (asset == null) throw new System.InvalidOperationException("Resources/CoopHell/rules.json 이 없습니다.");
+        CoopHell.Rules rules = JsonUtility.FromJson<CoopHell.Rules>(asset.text);
+        rules.Validate();
+        return rules;
     }
 
     public void Log(string message)

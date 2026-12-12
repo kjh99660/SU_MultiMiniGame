@@ -43,18 +43,19 @@ public sealed class OverviewPresenter : IPresenter
         if (!overview.Visible || overview.UIAlpha <= 0f) return model;
 
         RunFlow run = flow.Run;
-        WitchHouse witch = flow.Witch;
+        StoryFlow story = flow.Story;
+        int bossNeeded = story.IsBoss ? story.Boss.Needed : RunFlow.BossNeeded;
         int cleared = 0;
         int pointed = overview.Pointed;
         for (int i = 0; i < RunFlow.RoomCount; i++)
         {
             IMinigameRule rule = i < run.SlotCount ? run.GetRule(i) : null;
-            int needed = rule != null ? rule.Needed : RunFlow.BossNeeded;
+            int needed = rule != null ? rule.Needed : bossNeeded;
             int complete = rule != null ? Math.Min(rule.Complete, needed) : 0;
-            _done[i] = complete >= needed;
+            _done[i] = story.IsBoss ? story.Boss.Sectors[i].Sealed : complete >= needed;
             if (_done[i]) cleared++;
             _lit[i] = i == pointed;
-            _text[i] = Names[i] + "  " + complete + "/" + needed + (_done[i] ? " ✓" : "");
+            _text[i] = (rule != null ? rule.Name : Names[i]) + "  " + complete + "/" + needed + (_done[i] ? " ✓" : "");
             if (!overview.Project(overview.LabelPoint(i), out _x[i], out _y[i]))
             {
                 _x[i] = -1f;
@@ -67,8 +68,8 @@ public sealed class OverviewPresenter : IPresenter
         if (overview.Intro)
         {
             model.Title = "최종전";
-            model.Subtitle = "마녀의 회전 결계 · 세 구역에서 " + RunFlow.BossNeeded + "번씩 성공하세요";
-            model.Time = "남은 시간 <color=#FFD84A>" + WitchHouse.Duration.ToString("0") + "초</color>";
+            model.Subtitle = "마녀의 회전 결계 · 세 구역에서 " + bossNeeded + "번씩 성공하세요";
+            model.Time = "남은 시간 <color=#FFD84A>" + story.TimeLeft.ToString("0") + "초</color>";
         }
         else
         {
@@ -76,7 +77,7 @@ public sealed class OverviewPresenter : IPresenter
             // 새 시안: 깬 구역 수에 따라 마녀의 결계 → 마녀의 반격 → 마녀의 격노
             model.Title = cleared < WardTitles.Length ? WardTitles[cleared] : "결계 붕괴";
             model.Subtitle = "결계 회전 · 마녀가 다음 구역을 가리켜요 · " + Names[to];
-            model.Time = "남은 시간 <color=#FFD84A>" + witch.TimeLeft.ToString("0.0") + "초</color>";
+            model.Time = "남은 시간 <color=#FFD84A>" + story.TimeLeft.ToString("0.0") + "초</color>";
         }
 
         // 보석 그림판(gem_count): 깬 구역 수

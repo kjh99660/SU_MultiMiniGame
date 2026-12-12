@@ -1,6 +1,6 @@
 // 형태(무기·프랍)별 도구 동작. 새 시안 HellFormTools를 옮겼다(2026-12-07).
 // - 가족(Family): 모루 → 방패, 광차 → 나무통, 집게·쇠사슬 → 밧줄처럼 같은 동작을 쓴다.
-// - 입력(Gesture): Charge = 0.25초 모았다 놓기(곡괭이, 광석 결정), Hold = 누르고 있기(방패, 랜턴, 횃불), Tap = 누르기(나머지)
+// - 입력(Gesture): Charge = 0.25초 모았다 놓기(곡괭이, 광석 결정), Hold = 누르고 있기(방패, 랜턴, 횃불, 풀무, 자석, 우산), Tap = 누르기(나머지)
 public enum ToolGesture
 {
     Tap,
@@ -28,7 +28,8 @@ public static class FormTools
     {
         string family = Family(id);
         if (family == "pickaxe" || family == "crystal") return ToolGesture.Charge;
-        if (family == "shield" || family == "lantern" || family == "torch") return ToolGesture.Hold;
+        // 기획 패키지 CoopHell.FormTools.Use와 같은 분류
+        if (family == "shield" || family == "lantern" || family == "torch" || family == "bellows" || family == "magnet" || family == "umbrella") return ToolGesture.Hold;
         return ToolGesture.Tap;
     }
 
@@ -56,6 +57,11 @@ public static class FormTools
             case "shield": return "넓게 밀기";
             case "barrel": return "굴러 들이받기";
             case "key": return "봉인 해제탄 발사";
+            case "bellows": return "바람 밀기";
+            case "magnet": return "끌어당기기";
+            case "drum": return "북 울리기";
+            case "umbrella": return "우산 펴기";
+            case "pan": return "뒤집기";
             default: return "공격";
         }
     }
@@ -77,6 +83,11 @@ public static class FormTools
             case "bucket": return "테두리로 내리치기";
             case "shield": return "계속 눌러 쇠 펴기";
             case "barrel": return "몸통을 굴려 타격";
+            case "bellows": return "바람으로 불씨 키우기";
+            case "magnet": return "끌어당겨 쇠 펴기";
+            case "drum": return "북 울려 두드리기";
+            case "umbrella": return "우산 펴 막기";
+            case "pan": return "프라이팬으로 두드리기";
             default: return "두드리기";
         }
     }

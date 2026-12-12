@@ -7,14 +7,11 @@
 //   이어지는 일이 필요하면 상태만 바꾸고, 다음 이벤트는 하위 객체(RunFlow, WitchHouse, TransitionFlow, SequenceFlow)의 Tick이 발행하게 한다.
 // - 여러 Handle에서 같이 쓰는 처리는 이 파일 아래쪽의 private 메서드로 둔다.
 //
-// 캠페인 흐름 (프로토타입 HTML 기준)
-// 미친 폭주 광차 → 대장간 → 지하 감옥 → 마녀의 회전 결계
-// - 방 시작: 소개 카드 → 3·2·1(1.2초) → 탑승!/시작!
-// - 방 성공: 두 플레이어 강화 +1(최대 3) → 승리 변신(무작위 한 명을 그 방의 프랍으로, 강화 유지) → 다음 방
-// - 방 패배(시간 초과 포함): 마녀가 방별 일정(FormCatalog.Failures)에서 바꿀 수 있는 첫 형태로 한 명을 바꾼다(강화 0) → 다음 방
-// - 시작: 인트로 컷씬(CutsceneFlow) → 첫 방
-// - 마녀의 회전 결계: 지금 형태로 판정한다. 승리하면 원래 모습으로 → 아웃트로 컷씬 → 인트로부터 새 캠페인
-// - 마녀의 회전 결계 패배: 패배 장면 → 「결계 재도전」(형태와 강화 유지) 또는 「처음부터 다시」(방별 패배 횟수 유지)
+// 캠페인 흐름 (기획 패키지 CoopHell, 2026-12-12. 진행 규칙은 StoryFlow와 CoopHell.Expedition)
+// 광차 → 대장간(변이가 있으면 분기 관문) → 지하 감옥(변이가 있으면 분기 관문) → 마녀의 회전 결계
+// - 시작: 인트로 컷씬(CutsceneFlow) → 첫 관문
+// - 관문 결과·부위 보상·변이·재도전은 StoryFlow가 진행하고, 다음 관문이 필요하면 StoryRoomRequested → 컷씬
+// - 결계 승리: StoryEnded → 일반 아웃트로 또는 진 엔딩 → 새 원정(인트로부터)
 //
 // 아케이드 흐름 (GameMode.Arcade, 진행 규칙은 ArcadeFlow)
 // - 시작: 원정 준비 → 컷씬 → 관문(또는 최종전) 배치 → ArcadeFlow가 소개, 카운트다운, 플레이, 결과
@@ -55,11 +52,10 @@ public sealed class FlowEventHandler
             return;
         }
 
-        if (!e.KeepLosses) Run.ResetLosses();
+        _flow.Story.Begin();
         Run.StageIndex = 0;
-        // 프로토타입처럼 원정을 새로 시작할 때는 인트로부터(결계 패배 뒤 「처음부터 다시」는 인트로 없이 바로)
-        if (e.KeepLosses) BeginTransition();
-        else BeginCutscene(CutsceneKind.Intro);
+        _flow.Stages.Log("스토리 원정 시작 · " + _flow.Story.CycleLabel + " · 시드 " + _flow.Story.Seed);
+        BeginCutscene(CutsceneKind.Intro);
     }
 
     // 인트로가 끝나면 첫 방(아케이드는 첫 관문)으로, 아웃트로가 끝나면 새 원정(인트로부터)으로
@@ -74,9 +70,10 @@ public sealed class FlowEventHandler
         }
 
         Main.Instance.Data.ResetPlayers();
-        Run.ResetLosses();
         Run.StageIndex = 0;
         if (_flow.Mode == GameMode.Arcade) _flow.Arcade.Start(_flow.Random);
+        else _flow.Story.Begin();
+        _flow.Cutscene.Subtitle = null;
         BeginCutscene(CutsceneKind.Intro);
     }
 
@@ -101,30 +98,15 @@ public sealed class FlowEventHandler
             return;
         }
 
-        Main.Instance.Audio.PlayMusic(Run.IsBoss ? MusicTrack.Battle : MusicTrack.Castle);
-        if (!Run.IsBoss)
-        {
-            RuleContext context = CreateContext(RunFlow.RoomNeeded, false, Main.Instance.Data.GetFormIds());
-            if (!SpawnSlot(Run.StageIndex, 0, 0, context, out StageInfo info)) return;
-
-            Run.TimeLeft = Run.GetRule(0).Duration;
-            Main.Instance.Camera.ShowSingle(info.View, info.Origin, info.Sky);
-            ShowBrief((Run.StageIndex + 1) + "번째 방 · " + Run.TimeLeft.ToString("0") + "초 · SPACE 또는 ENTER로 시작", Run.GetRule(0), 8f);
-            _flow.Stages.Log((Run.StageIndex + 1) + "번째 방: " + Run.GetRule(0).Name + " · " + Run.TimeLeft + "초");
-            return;
-        }
-
-        // 결계 구역은 지금 형태와 강화 레벨로 판정한다(새 시안). 저주를 받으면 ApplyForms로 바꾼다.
-        string[] forms = Main.Instance.Data.GetFormIds();
-        for (int i = 0; i < RunFlow.RoomCount; i++)
-        {
-            RuleContext context = CreateContext(RunFlow.BossNeeded, true, forms);
-            if (!SpawnSlot(i, i, _flow.Witch.PickMode(i), context, out _)) return;
-        }
+        // 스토리 원정: 지금 관문(결계는 세 구역)을 만든다. 정면(첫) 구역을 비춘다.
+        StoryFlow story = _flow.Story;
+        Main.Instance.Audio.PlayMusic(story.IsBoss ? MusicTrack.Battle : MusicTrack.Castle);
+        story.Build(_flow);
+        if (Run.SlotCount == 0) return;
 
         StageInfo front = Run.GetStage(0);
         Main.Instance.Camera.ShowSingle(front.View, front.Origin, front.Sky);
-        _flow.Stages.Log("마녀의 회전 결계: " + WitchHouse.Duration + "초 안에 구역마다 " + RunFlow.BossNeeded + "번씩 성공하기");
+        _flow.Stages.Log((story.IsBoss ? "마녀의 회전 결계" : (story.Journey.Gate + 1) + "번째 관문: " + Run.GetRule(0).Name) + " · " + story.TimeLeft.ToString("0") + "초");
     }
 
     // 컷씬이 열리면 게임플레이를 시작한다. 마녀의 회전 결계는 정면 구역 카운트다운부터 시작한다.
@@ -147,20 +129,8 @@ public sealed class FlowEventHandler
             return;
         }
 
-        Run.ActiveSlot = 0;
-        if (Run.IsBoss)
-        {
-            // 결계 전경 연출이 끝난 뒤에 첫 구역 설명을 띄운다.
-            ShowBrief("마녀의 회전 결계 · " + WitchHouse.Duration.ToString("0") + "초 안에 구역마다 " + RunFlow.BossNeeded + "번 · 정면 구역", Run.GetRule(0), 3.2f);
-            _flow.Witch.Begin();
-            Main.Instance.Audio.Play(SoundId.Boss);
-            return;
-        }
-
-        // 방은 소개 카드를 본 뒤 시작한다(GameFlowSystem.TickBrief).
-        Run.Briefing = true;
-        Run.BriefAge = 0f;
-        Run.OpeningLeft = 0f;
+        // 스토리 원정: 소개 카드(SPACE 또는 ENTER 한 번)부터
+        _flow.Story.Open(_flow);
     }
 
     // 방 결과: 성공은 강화 연출, 패배는 마녀의 변신 연출로 이어진다.
@@ -174,9 +144,7 @@ public sealed class FlowEventHandler
             return;
         }
 
-        if (Run.IsBoss) return;
-
-        FinishRoom(e.Result);
+        // 스토리 원정의 결과는 StoryFlow가 원정(Expedition)에서 직접 읽는다.
     }
 
     private void Handle(DebugMinigameResultEvent e)
@@ -184,8 +152,7 @@ public sealed class FlowEventHandler
         if (!_flow.IsPlaying) return;
 
         if (_flow.Mode == GameMode.Arcade) _flow.Arcade.Force(e.Result);
-        else if (Run.IsBoss) _flow.Witch.Force(e.Result);
-        else FinishRoom(e.Result);
+        else _flow.Story.Force(e.Result);
     }
 
     // 연출이 형태를 바꿀 시점
@@ -327,6 +294,24 @@ public sealed class FlowEventHandler
         BeginTransition();
     }
 
+    // 스토리 원정: 다음 관문(재도전 포함)
+    private void Handle(StoryRoomRequestedEvent e)
+    {
+        if (!_flow.IsPlaying || _flow.Mode != GameMode.Campaign) return;
+
+        BeginTransition();
+    }
+
+    // 스토리 원정: 결계 승리 → 엔딩 컷씬. 일반 엔딩은 회수한 부위 수를 끝 제목 아래에 쓴다.
+    private void Handle(StoryEndedEvent e)
+    {
+        if (_flow.Mode != GameMode.Campaign) return;
+
+        _flow.Stages.Log(e.TrueEnding ? "결계 돌파 · 진 엔딩" : "결계 돌파 · 일반 엔딩 · 신체 부위 " + _flow.Story.PartsLine());
+        _flow.Cutscene.Subtitle = e.TrueEnding ? null : "신체 부위 " + _flow.Story.PartsLine() + " 회수 · 머리를 되찾지 못했다!";
+        BeginCutscene(e.TrueEnding ? CutsceneKind.TrueOutro : CutsceneKind.Outro);
+    }
+
     // ---- 공통 처리 ----
 
     private void FinishRoom(MinigameResult result)
@@ -411,7 +396,7 @@ public sealed class FlowEventHandler
         Main.Instance.Audio.PlayMusic(MusicTrack.Castle);
         _flow.Phase = GamePhase.Cutscene;
         _flow.Cutscene.Play(kind);
-        _flow.Stages.Log(kind == CutsceneKind.Intro ? "인트로" : "아웃트로");
+        _flow.Stages.Log(kind == CutsceneKind.Intro ? "인트로" : kind == CutsceneKind.TrueOutro ? "진 엔딩" : "아웃트로");
     }
 
     // 게임플레이를 멈추고 연출을 재생한다. 이후는 SequenceBound, SequenceFinished 이벤트가 이어 간다.
@@ -430,7 +415,7 @@ public sealed class FlowEventHandler
         _flow.Sequence.Stop();
         Run.ActiveSlot = -1;
         _flow.Phase = GamePhase.Transitioning;
-        if (_flow.Mode == GameMode.Campaign && Run.IsBoss) PrepareBossMap();
+        if (_flow.Mode == GameMode.Campaign && _flow.Story.IsBoss) PrepareBossMap();
         _flow.Transition.Play();
     }
 
@@ -456,28 +441,6 @@ public sealed class FlowEventHandler
 
         IRuleBrief brief = rule as IRuleBrief;
         Feed.ShowIntro(heading, rule.Name, brief?.Verb, brief?.Sword, brief?.Wand, seconds, RunFlow.IconOf(rule));
-    }
-
-    private RuleContext CreateContext(int needed, bool boss, string[] formIds)
-    {
-        return new RuleContext
-        {
-            FormIds = formIds,
-            Levels = Main.Instance.Data.GetLevels(),
-            Needed = needed,
-            Boss = boss,
-            Seed = _flow.Random.Next()
-        };
-    }
-
-    private bool SpawnSlot(int room, int slot, int mode, RuleContext context, out StageInfo info)
-    {
-        info = _flow.Stages.Spawn(room, slot);
-        if (!info.IsValid) return false;
-
-        Main.Instance.Units.SpawnPlayers(slot);
-        Run.AddSlot(RunFlow.CreateRule(room, mode, context), info);
-        return true;
     }
 
     private void ClearStage()

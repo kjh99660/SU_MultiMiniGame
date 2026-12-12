@@ -48,8 +48,6 @@ public sealed class RunFlow
     public int SlotCount => _rules.Count;
     public int ExpectedSlotCount => IsBoss ? RoomCount : 1;
 
-    // 방 번호(0 광산, 1 대장간, 그 밖 지하 감옥)와 미션 번호로 규칙을 만든다.
-    // 방으로 쓸 때 미션 번호는 0이며, 결계 구역에서는 WitchHouse가 고른 미션을 쓴다.
     // 소개 카드와 ESC 규칙 화면의 방 그림(Resources/UIIcons/<이름>)
     public static string IconOf(IMinigameRule rule)
     {
@@ -57,21 +55,6 @@ public sealed class RunFlow
         if (rule is ForgeRule) return "forge";
         if (rule is PrisonRule) return "prison";
         return null;
-    }
-
-    public static IMinigameRule CreateRule(int room, int mode, RuleContext context)
-    {
-        switch (room)
-        {
-            case 0:
-                return new CartRule(mode, context);
-
-            case 1:
-                return new ForgeRule(mode, context);
-
-            default:
-                return new PrisonRule(mode, context);
-        }
     }
 
     // 방을 진행한다. 결과가 나오거나 시간이 다 되면 이벤트로 알린다.

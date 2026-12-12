@@ -32,6 +32,8 @@ public sealed class GameFlowSystem
     public GameMode Mode;
     public RunFlow Run;
     public WitchHouse Witch;
+    // 스토리 원정(캠페인). 기획 패키지 CoopHell의 원정 규칙을 진행한다.
+    public readonly StoryFlow Story = new StoryFlow();
     // 결계 전경(진입 연출과 회전 때 안개 속에 보이는 모형)
     public readonly WitchOverview Overview = new WitchOverview();
     private bool _overviewShown;
@@ -63,7 +65,7 @@ public sealed class GameFlowSystem
 
     public bool IsPlaying => IsInitialized && Phase == GamePhase.Playing;
 
-    // 게임플레이가 아니어도 1P·2P 입력을 받는 때: 컷씬(넘기기), 결계 패배 뒤 선택
+    // 게임플레이가 아니어도 1P·2P 입력을 받는 때: 컷씬(넘기기), 결계 패배 뒤 선택(아케이드)
     public bool WantsInput => IsInitialized && (Phase == GamePhase.Cutscene && Cutscene.IsPlaying || Phase == GamePhase.Sequence && Sequence.WantsInput);
 
     // ESC: 컷씬 중이면 건너뛴다. 건너뛰었으면 true
@@ -87,6 +89,8 @@ public sealed class GameFlowSystem
         Transition = new TransitionFlow();
         Transition.Initialize();
         Sequence = new SequenceFlow();
+        // 기획 패키지 규칙(Resources/CoopHell/rules.json)
+        StoryFlow.Rules = Stages.LoadStoryRules();
 
         RegisterHandlers();
 
@@ -176,14 +180,12 @@ public sealed class GameFlowSystem
 
             if (_hitstop > 0f) _hitstop -= deltaTime;
             else if (Mode == GameMode.Arcade) Arcade.Tick(deltaTime, p1, p2, this);
-            else if (Run.IsBoss) Witch.Tick(deltaTime, Run, p1, p2, Main.Instance.Data.GetFormIds(), this);
-            else if (Run.Briefing) TickBrief(deltaTime, p1, p2);
-            else Run.TickRoom(deltaTime, this, p1, p2);
+            else Story.Tick(deltaTime, p1, p2, this);
         }
 
         ProcessEvents();
-        bool fog = Phase == GamePhase.Playing && Mode == GameMode.Campaign && Run.IsBoss;
-        Transition.Screen?.SetFog(fog ? Witch.FogCover : 0f, _clock);
+        bool fog = Phase == GamePhase.Playing && Mode == GameMode.Campaign && Story.IsBoss;
+        Transition.Screen?.SetFog(fog ? Story.FogCover : 0f, _clock);
         UpdateOverview();
         PlaceActors();
         PlaySounds();
@@ -193,7 +195,7 @@ public sealed class GameFlowSystem
     // 입력을 받는 칸 규칙의 연출 신호(큰 글자, 흔들림, 번쩍임, 멈춤, 플레이어 반응, 음악 낮춤). 다른 칸 신호는 버린다.
     private void PlayCues()
     {
-        int active = Phase == GamePhase.Playing ? (Mode == GameMode.Campaign && Run.IsBoss ? Witch.Sector : Run.ActiveSlot) : -1;
+        int active = Phase == GamePhase.Playing ? Run.ActiveSlot : -1;
         // 입력을 받는 칸 규칙이 정하는 카메라 자리(광차 방). 없으면 맵 기본 카메라
         IRuleCamera motion = active >= 0 && active < Run.SlotCount ? Run.GetRule(active) as IRuleCamera : null;
         if (motion != null && motion.OverridePose)
@@ -205,10 +207,10 @@ public sealed class GameFlowSystem
         }
         else Main.Instance.Camera.SetRulePose(false, default, default, 0f);
         // 결계 돌파 연출: 마녀 쪽으로 다가간다(프로토타입 push).
-        if (Mode == GameMode.Campaign && Run.IsBoss && Witch.Phase == WitchPhase.Finishing && Witch.Sector < Run.SlotCount)
+        if (Mode == GameMode.Campaign && Story.IsBoss && Story.FinalePush > 0f && Story.ActiveSector < Run.SlotCount)
         {
-            WorldPosition origin = Run.GetStage(Witch.Sector).Origin;
-            Main.Instance.Camera.SetPush(Witch.FinalePush, new WorldPosition(origin.X, origin.Y + 1.9f, origin.Z + 4.1f));
+            WorldPosition origin = Run.GetStage(Story.ActiveSector).Origin;
+            Main.Instance.Camera.SetPush(Story.FinalePush, new WorldPosition(origin.X, origin.Y + 1.9f, origin.Z + 4.1f));
         }
         else Main.Instance.Camera.SetPush(0f, default);
 
@@ -271,7 +273,7 @@ public sealed class GameFlowSystem
     {
         GameAudioSystem audio = Main.Instance.Audio;
         float wheels = 0f;
-        int active = Phase == GamePhase.Playing ? (Mode == GameMode.Campaign && Run.IsBoss ? Witch.Sector : Run.ActiveSlot) : -1;
+        int active = Phase == GamePhase.Playing ? Run.ActiveSlot : -1;
 
         for (int slot = 0; slot < Run.SlotCount; slot++)
         {
@@ -282,24 +284,11 @@ public sealed class GameFlowSystem
             if (slot != active) continue;
 
             for (int i = 0; i < _sounds.Count; i++) audio.Play(_sounds[i]);
-            wheels = source.Wheels * (Run.IsBoss ? 0.78f : 1f);
+            wheels = source.Wheels * (Story.IsBoss ? 0.78f : 1f);
         }
 
         audio.SetWheels(wheels);
 
-        IMinigameRule rule = Mode == GameMode.Campaign && !Run.IsBoss ? Run.GetRule(0) : null;
-        if (rule != _soundRule)
-        {
-            _soundRule = rule;
-            _soundComplete = rule != null ? rule.Complete : 0;
-        }
-
-        if (rule == null || rule.Complete <= _soundComplete) return;
-
-        _soundComplete = rule.Complete;
-        if (Phase != GamePhase.Playing || rule.Complete >= rule.Needed) return;
-        if (Run.StageIndex == 1) audio.Play(SoundId.Hit);
-        else if (Run.StageIndex == 2) audio.Play(SoundId.Door);
     }
 
     // 방 소개 카드: 행동 키(0.3초 뒤부터)나 카드가 사라지면 시작한다. 그동안 방은 멈춰 있다.
@@ -365,8 +354,8 @@ public sealed class GameFlowSystem
             if (rule is IRuleVisuals visuals)
             {
                 visuals.GetVisuals(_visuals);
-                if (Mode == GameMode.Campaign && Run.IsBoss) BossVisuals(slot, rule);
-                if (slot == Run.ActiveSlot && Phase == GamePhase.Playing && !Run.Briefing)
+                if (Mode == GameMode.Campaign && Story.IsBoss) BossVisuals(slot, rule);
+                if (slot == Run.ActiveSlot && Phase == GamePhase.Playing && (Mode != GameMode.Campaign || Story.Playing))
                 {
                     visuals.GetArrows(_arrows);
                     visuals.GetHitboxes(_hitboxes);
@@ -378,14 +367,10 @@ public sealed class GameFlowSystem
             Stages.ShowHitboxes(slot, origin, _hitboxes);
         }
 
-        IMinigameRule active = Phase == GamePhase.Playing && !Run.Briefing ? Run.GetRule(Run.ActiveSlot) : null;
+        // 스토리 원정의 안내 로그는 StoryFlow가 남긴다.
+        IMinigameRule active = Phase == GamePhase.Playing && Mode == GameMode.Arcade ? Run.GetRule(Run.ActiveSlot) : null;
         string hint = active?.Hint;
-        if (hint != null && hint != _lastHint)
-        {
-            string time = Mode == GameMode.Arcade ? Arcade.PlayStatus : Run.IsBoss ? Witch.Status(Run) : "남은 " + Run.TimeLeft.ToString("0.0") + "초";
-            Stages.Log(hint + " · " + time);
-        }
-
+        if (hint != null && hint != _lastHint) Stages.Log(hint + " · " + Arcade.PlayStatus);
         _lastHint = hint;
     }
 
@@ -393,7 +378,7 @@ public sealed class GameFlowSystem
     private void BossVisuals(int slot, IMinigameRule rule)
     {
         float bob = (float)Math.Sin(_clock * 1.8f + slot) * 0.15f;
-        bool casting = Witch.Casting && slot == Witch.Sector;
+        bool casting = Story.Casting && slot == Story.ActiveSector;
         float pulse = casting ? 1f + 0.08f * (float)Math.Sin(_clock * 14f) : 1f;
         float sway = casting ? (float)Math.Sin(_clock * 9f) * 18f : (float)Math.Sin(_clock * 0.9f + slot) * 8f;
         _visuals.Add(new RuleVisual { Model = "boss_witch", Position = new WorldPosition(0f, 0.6f + bob, 4.1f), Scale = 2.3f * pulse, Yaw = 180f + sway, Pitch = casting ? -8f : 0f });
@@ -408,12 +393,12 @@ public sealed class GameFlowSystem
     private void UpdateOverview()
     {
         Overview.Hide();
-        if (Mode == GameMode.Campaign && Run.IsBoss)
+        if (Mode == GameMode.Campaign && Story.IsBoss)
         {
             float intro = Phase == GamePhase.Transitioning ? Transition.OverviewTime : -1f;
-            float turn = Phase == GamePhase.Playing ? Witch.OverviewTime : -1f;
+            float turn = Phase == GamePhase.Playing ? Story.OverviewTime : -1f;
             if (intro >= 0f) Overview.ForIntro(intro);
-            else if (turn >= 0f) Overview.ForTurn(turn, Witch.TurnFrom, Witch.TurnTo);
+            else if (turn >= 0f) Overview.ForTurn(turn, Story.TurnFrom, Story.TurnTo);
         }
 
         CameraSystemOverview();
@@ -436,7 +421,7 @@ public sealed class GameFlowSystem
         // 전경이 끝나면 정면 구역으로 카메라를 되돌린다(회전 끝의 구역 이동 이벤트와 같은 자리).
         _overviewShown = false;
         Stages.ShowVisuals(WitchOverview.Slot, WitchOverview.Origin, NoVisuals);
-        int sector = Witch.IsActive ? Witch.Sector : 0;
+        int sector = Mode == GameMode.Campaign ? Story.ActiveSector : 0;
         if (sector < Run.SlotCount)
         {
             StageInfo stage = Run.GetStage(sector);
@@ -484,6 +469,7 @@ public sealed class GameFlowSystem
         Sequence.Stop();
         Cutscene.Stop();
         Witch.Stop();
+        Story.Stop();
         Arcade.Stop();
         Main.Instance.Audio.Stop();
         Main.Instance.Units.DespawnAll();

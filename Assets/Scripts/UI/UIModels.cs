@@ -17,7 +17,8 @@ public struct HudModel
     // 힌트 양옆 키 표시. 힌트에 SPACE(1P)·ENTER(2P)가 있으면 켠다.
     public bool SpaceKey;
     public bool EnterKey;
-    // 아래 양쪽: 플레이어 형태와 강화
+    // 아래 양쪽: 플레이어 형태와 강화. PlayerPanels가 false면 두 칸을 숨긴다(체력이 없는 미니게임)
+    public bool PlayerPanels;
     public string Player1;
     public string Player2;
     // ---- 그림 HUD(아트 2026-12-07) ----

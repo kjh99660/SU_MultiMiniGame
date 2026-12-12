@@ -52,6 +52,7 @@ public sealed class HudPresenter : IPresenter
             model.TimeLow = arcade.Clock <= 5f;
             model.Status = arcade.Status;
             model.Hint = arcade.Phase == ArcadePhase.Play || arcade.Phase == ArcadePhase.Practice ? rule?.Hint : null;
+            model.PlayerPanels = true;
             model.Player1 = "1P 검";
             model.Player2 = "2P 지팡이";
             if (rule != null) Score(ref model, rule);
@@ -59,30 +60,22 @@ public sealed class HudPresenter : IPresenter
             return model;
         }
 
-        if (run.IsBoss)
-        {
-            WitchHouse witch = flow.Witch;
-            IMinigameRule front = run.GetRule(witch.Sector);
-            model.Title = "마녀의 회전 결계 · " + (front != null ? front.Name : RunFlow.StageNames[witch.Sector]);
-            model.Progress = front != null ? "이 구역 " + Math.Min(front.Complete, front.Needed) + "/" + front.Needed : null;
-            model.Sectors = Sectors(run, witch.Sector);
-            model.Time = FormatTime(witch.TimeLeft);
-            model.TimeLow = witch.TimeLeft <= 10f;
-            model.Hint = flow.Phase == GamePhase.Playing && witch.Phase == WitchPhase.Active ? front?.Hint : null;
-            if (front != null) Score(ref model, front);
-            float turnIn = witch.NextTurnIn(run);
-            if (turnIn >= 0f && witch.TurnSpan(run) > 0f) model.TurnFill = Math.Min(1f, turnIn / witch.TurnSpan(run));
-        }
-        else
-        {
-            IMinigameRule rule = run.GetRule(0);
-            model.Title = (run.StageIndex + 1) + "번째 방 · " + (rule != null ? rule.Name : RunFlow.StageNames[run.StageIndex]);
-            model.Progress = rule != null ? "완료 " + Math.Min(rule.Complete, rule.Needed) + "/" + rule.Needed : null;
-            model.Time = FormatTime(run.TimeLeft);
-            model.TimeLow = run.TimeLeft <= 10f;
-            model.Hint = flow.Phase == GamePhase.Playing ? rule?.Hint : null;
-            if (rule != null) Score(ref model, rule);
-        }
+        // 스토리 원정: 판정은 기획 패키지(StoryFlow.Journey)가 한다.
+        StoryFlow story = flow.Story;
+        int front = story.ActiveSector;
+        IMinigameRule current = run.GetRule(front);
+        // 좌상단 제목: 미니게임 이름만(2026-12-12)
+        model.Title = current != null ? current.Name : story.RoomTitle(run);
+        model.Progress = current != null ? (story.IsBoss ? "이 구역 " : "완료 ") + Math.Min(current.Complete, current.Needed) + "/" + current.Needed : null;
+        model.Sectors = story.Sectors(run);
+        model.Time = FormatTime(story.TimeLeft);
+        model.TimeLow = story.TimeLeft <= 10f;
+        model.Status = story.StatusLine;
+        model.Hint = story.Playing ? current?.Hint : null;
+        model.TurnFill = story.TurnFill;
+        if (current != null) Score(ref model, current);
+        // 아래 양쪽 1P·2P 칸(하트)은 체력이 있는 미니게임(광차)에서만 보인다.
+        model.PlayerPanels = model.HealthMax > 0;
 
         PlayerData[] players = Main.Instance.Data.Players;
         model.Player1 = PlayerText(players, 0);

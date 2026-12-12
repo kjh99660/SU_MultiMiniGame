@@ -89,3 +89,14 @@ public sealed class CutsceneFinishedEvent : IFlowEvent
 {
     public CutsceneKind Kind;
 }
+
+// 스토리 원정: 다음 관문(재도전 포함)을 열어 달라는 요청. 무엇을 열지는 StoryFlow(원정)가 갖고 있다.
+public sealed class StoryRoomRequestedEvent : IFlowEvent
+{
+}
+
+// 스토리 원정: 결계를 이겨 엔딩으로 간다. 부위 10/10이면 진 엔딩
+public sealed class StoryEndedEvent : IFlowEvent
+{
+    public bool TrueEnding;
+}

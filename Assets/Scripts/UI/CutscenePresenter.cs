@@ -43,7 +43,7 @@ public sealed class CutscenePresenter : IPresenter
         model.Speaker = shot.Who;
         model.Role = shot.Role;
         model.Line = shot.Line;
-        model.Title = shot.Title;
+        model.Title = shot.Title != null && !string.IsNullOrEmpty(cutscene.Subtitle) ? shot.Title + "\n" + cutscene.Subtitle : shot.Title;
         model.Page = cutscene.Page;
         model.PageCount = shots.Length;
         model.Progress = cutscene.Progress;
