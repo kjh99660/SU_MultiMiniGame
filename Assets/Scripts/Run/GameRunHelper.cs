@@ -59,6 +59,13 @@ public sealed class GameRunHelper
     private const float ArrowTrim = 0.35f;
     private MaterialPropertyBlock _block;
     private Material _markerMaterial;
+    private Mesh _ringMesh;
+
+    // 맵 바닥(Floor, Unity 기본 Plane)에 씌우는 텍스처(Resources/Floors). RoomPaths와 같은 순서. 한 장이 바닥 FloorTile 단위마다 반복된다.
+    private static readonly string[] FloorTextures = { "floor_mine", "floor_forge", "floor_prison", "floor_arcade", "floor_arcade_boss" };
+    private const string FloorPathPrefix = "Floors/";
+    private const float FloorTile = 4f;
+    private readonly Dictionary<string, Material> _floorMaterials = new Dictionary<string, Material>();
 
     public StageInfo Spawn(int room, int slot)
     {
@@ -81,6 +88,7 @@ public sealed class GameRunHelper
         stage.name = prefab.name;
         // 광산 맵(광차)은 선로 양옆에 서 있던 프랍을 놓지 않는다(2026-12-12). 맵 장식은 CartRule이 그린다.
         if (room != 0) SpawnProps(stage);
+        DressFloor(stage, room);
 
         while (_slots.Count <= slot) _slots.Add(null);
         _slots[slot] = stage;
@@ -116,6 +124,37 @@ public sealed class GameRunHelper
         }
     }
 
+    // 맵 프리팹의 Floor(기본 Plane)에 방별 바닥 텍스처를 씌운다. 반복 횟수는 바닥 크기에 맞춘다(Plane 한 변 10).
+    private void DressFloor(MinigameStage stage, int room)
+    {
+        if (room < 0 || room >= FloorTextures.Length) return;
+
+        Transform floor = stage.transform.Find("Floor");
+        MeshRenderer body = floor != null ? floor.GetComponent<MeshRenderer>() : null;
+        if (body == null) return;
+
+        Vector3 size = floor.lossyScale * 10f;
+        string key = FloorTextures[room] + "@" + size.x.ToString("0.##") + "x" + size.z.ToString("0.##");
+        if (!_floorMaterials.TryGetValue(key, out Material material))
+        {
+            Texture2D texture = Resources.Load<Texture2D>(FloorPathPrefix + FloorTextures[room]);
+            if (texture == null)
+            {
+                Debug.LogError("Resources/" + FloorPathPrefix + FloorTextures[room] + " 텍스처를 찾을 수 없습니다.");
+                return;
+            }
+
+            material = new Material(body.sharedMaterial) { name = key };
+            material.SetTexture("_BaseMap", texture);
+            material.SetTextureScale("_BaseMap", new Vector2(size.x / FloorTile, size.z / FloorTile));
+            material.SetColor(BaseColorId, Color.white);
+            material.SetFloat("_Smoothness", 0.12f);
+            _floorMaterials[key] = material;
+        }
+
+        body.sharedMaterial = material;
+    }
+
     // 칸의 바닥 자리 표시를 markers로 맞춘다. 비어 있으면 모두 숨긴다.
     public void ShowMarkers(int slot, WorldPosition origin, List<RuleMarker> markers)
     {
@@ -133,7 +172,7 @@ public sealed class GameRunHelper
             marker.SetActive(true);
             marker.transform.position = new Vector3(origin.X + data.Position.X, origin.Y + data.Position.Y + MarkerHeight, origin.Z + data.Position.Z);
             float size = data.Radius * 2f;
-            marker.transform.localScale = new Vector3(size, 0.01f, size);
+            marker.transform.localScale = new Vector3(size, 1f, size);
 
             int color = data.Player < 0 || data.Player >= MarkerColors.Length - 1 ? MarkerColors.Length - 1 : data.Player;
             SetColor(marker, data.Active ? ActiveColor : MarkerColors[color]);
@@ -453,17 +492,82 @@ public sealed class GameRunHelper
         return item;
     }
 
+    // 바닥 자리 표시: 납작한 원기둥 대신 테두리가 도톰한 고리(지름 1, 안쪽 0.72)와 가운데 작은 점
     private GameObject CreateMarker()
     {
-        GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        marker.name = "RuleMarker";
-        Collider collider = marker.GetComponent<Collider>();
-        if (collider != null) Object.Destroy(collider);
-
-        Renderer body = marker.GetComponent<Renderer>();
+        GameObject marker = new GameObject("RuleMarker");
+        marker.AddComponent<MeshFilter>().sharedMesh = RingMesh();
+        MeshRenderer body = marker.AddComponent<MeshRenderer>();
+        body.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         Material material = MarkerMaterial();
-        if (body != null && material != null) body.sharedMaterial = material;
+        if (material != null) body.sharedMaterial = material;
         return marker;
+    }
+
+    private Mesh RingMesh()
+    {
+        if (_ringMesh != null) return _ringMesh;
+
+        const int segments = 48;
+        const float outer = 0.5f;
+        const float inner = 0.36f;
+        const float height = 0.025f;
+        const float dot = 0.07f;
+        List<Vector3> vertices = new List<Vector3>();
+        List<Vector3> normals = new List<Vector3>();
+        List<int> triangles = new List<int>();
+
+        // 윗면(고리), 바깥 옆면, 안쪽 옆면
+        for (int i = 0; i <= segments; i++)
+        {
+            float a = i * Mathf.PI * 2f / segments;
+            Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+            vertices.Add(dir * outer + Vector3.up * height); normals.Add(Vector3.up);
+            vertices.Add(dir * inner + Vector3.up * height); normals.Add(Vector3.up);
+            vertices.Add(dir * outer + Vector3.up * height); normals.Add(dir);
+            vertices.Add(dir * outer); normals.Add(dir);
+            vertices.Add(dir * inner + Vector3.up * height); normals.Add(-dir);
+            vertices.Add(dir * inner); normals.Add(-dir);
+        }
+
+        for (int i = 0; i < segments; i++)
+        {
+            int a = i * 6;
+            int b = a + 6;
+            Quad(triangles, a, b, b + 1, a + 1);
+            Quad(triangles, a + 2, a + 3, b + 3, b + 2);
+            Quad(triangles, a + 4, b + 4, b + 5, a + 5);
+        }
+
+        // 가운데 점(납작한 원판)
+        int center = vertices.Count;
+        vertices.Add(Vector3.up * height); normals.Add(Vector3.up);
+        for (int i = 0; i <= segments; i++)
+        {
+            float a = i * Mathf.PI * 2f / segments;
+            vertices.Add(new Vector3(Mathf.Cos(a) * dot, height, Mathf.Sin(a) * dot)); normals.Add(Vector3.up);
+        }
+
+        for (int i = 0; i < segments; i++)
+        {
+            triangles.Add(center);
+            triangles.Add(center + 2 + i);
+            triangles.Add(center + 1 + i);
+        }
+
+        _ringMesh = new Mesh { name = "RuleMarkerRing" };
+        _ringMesh.SetVertices(vertices);
+        _ringMesh.SetNormals(normals);
+        _ringMesh.SetTriangles(triangles, 0);
+        _ringMesh.RecalculateBounds();
+        return _ringMesh;
+    }
+
+    // a-b-c-d를 위에서 보아 시계 방향(Unity 앞면)으로 잇는다.
+    private static void Quad(List<int> triangles, int a, int b, int c, int d)
+    {
+        triangles.Add(a); triangles.Add(c); triangles.Add(b);
+        triangles.Add(a); triangles.Add(d); triangles.Add(c);
     }
 
     // 기본 머티리얼 대신 플레이어 프리팹과 같은 URP 머티리얼을 쓴다.

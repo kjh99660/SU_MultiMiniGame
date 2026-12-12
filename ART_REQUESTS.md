@@ -76,4 +76,4 @@
 | 갈림길 보드 10종 배경·소품 | 자석 크레인, 유령 북, 오리 행진 등 | 지금은 패키지 lowpoly 메시를 OBJ로 바꾼 임시본(Resources/Visuals/ch_*) |
 | 변이 형태 자석·큰북·우산·프라이팬 | 플레이어 형태 모델 | 패키지 메시를 OBJ로 바꾼 임시본(Resources/Forms) |
 | 진 엔딩 그림 | 컷씬 | 패키지 그림(true_ending_victory, true_ending_ambush)을 그대로 씀 |
-
+| Floors/floor_mine, floor_forge, floor_prison, floor_arcade, floor_arcade_boss | 맵 바닥 텍스처(1024, 이음매 없이 반복) | 코드로 만든 임시본. 같은 이름으로 바꾸면 그대로 적용 |

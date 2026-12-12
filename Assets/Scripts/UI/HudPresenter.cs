@@ -37,7 +37,6 @@ public sealed class HudPresenter : IPresenter
         model.Visible = true;
         model.Course = -1f;
         model.TurnFill = -1f;
-        model.LevelMax = FormCatalog.MaxLevel;
         model.CourseMarks = Marks;
         RunFlow run = flow.Run;
 
@@ -52,9 +51,6 @@ public sealed class HudPresenter : IPresenter
             model.TimeLow = arcade.Clock <= 5f;
             model.Status = arcade.Status;
             model.Hint = arcade.Phase == ArcadePhase.Play || arcade.Phase == ArcadePhase.Practice ? rule?.Hint : null;
-            model.PlayerPanels = true;
-            model.Player1 = "1P 검";
-            model.Player2 = "2P 지팡이";
             if (rule != null) Score(ref model, rule);
             Keys(ref model);
             return model;
@@ -74,19 +70,6 @@ public sealed class HudPresenter : IPresenter
         model.Hint = story.Playing ? current?.Hint : null;
         model.TurnFill = story.TurnFill;
         if (current != null) Score(ref model, current);
-        // 아래 양쪽 1P·2P 칸(하트)은 체력이 있는 미니게임(광차)에서만 보인다.
-        model.PlayerPanels = model.HealthMax > 0;
-
-        PlayerData[] players = Main.Instance.Data.Players;
-        model.Player1 = PlayerText(players, 0);
-        model.Player2 = PlayerText(players, 1);
-        if (players != null && players.Length >= 2)
-        {
-            model.Level1 = players[0].Level;
-            model.Level2 = players[1].Level;
-            model.Mark1 = MarkOf(players[0].FormId);
-            model.Mark2 = MarkOf(players[1].FormId);
-        }
         Keys(ref model);
         return model;
     }
@@ -107,29 +90,12 @@ public sealed class HudPresenter : IPresenter
         for (int i = 0; i < model.CourseMarkCount; i++) Marks[i] = hud.CourseMark(i);
     }
 
-    // 프랍으로 바뀌었을 때 아래 칸에 띄울 마크(HudArt/mark_*). 마크 그림이 있는 형태만
-    private static string MarkOf(string formId)
-    {
-        if (formId == "pickaxe") return "mark_pickaxe";
-        if (formId == "torch") return "mark_torch";
-        return null;
-    }
-
     // 힌트에 SPACE·ENTER가 있으면 그 키 표시를 켠다.
     private static void Keys(ref HudModel model)
     {
         string hint = model.Hint;
         model.SpaceKey = hint != null && hint.Contains("SPACE");
         model.EnterKey = hint != null && hint.Contains("ENTER");
-    }
-
-    private static string PlayerText(PlayerData[] players, int index)
-    {
-        if (players == null || index >= players.Length) return null;
-
-        PlayerData player = players[index];
-        FormDefinition form = player.Form;
-        return (index + 1) + "P " + (form != null ? form.Name : player.FormId) + " · 강화 +" + player.Level;
     }
 
     private static string Sectors(RunFlow run, int front)

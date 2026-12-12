@@ -125,4 +125,6 @@ MonoBehaviour:
   FacePropHeight: 0.6
   FaceSize: 0.37
   FaceForward: 0.16
+  FaceInFront: 1
+  FaceShiftX: -0.023
   PlayerIndex: 0

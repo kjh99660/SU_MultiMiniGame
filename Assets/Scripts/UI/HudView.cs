@@ -3,10 +3,10 @@ using UnityEngine.UI;
 
 // HUD 화면. 기준 해상도 1920×1080. 그림은 Resources/HudArt(아트 2026-12-07)
 // 1줄(위): 왼쪽 방 이름판(title_small), 가운데 광차 코스 진행 막대(course_*), 오른쪽 모래시계 시간판(timer)
-// 2줄: 점수판(score, "완료 / 목표")과 광차 공용 체력 하트(heart_*)
+// 2줄: 점수판(score, "완료 / 목표")과 광차 공용 체력판(hp_1p 판에 하트 다섯 칸)
 // 3줄(결계): 구역 상태판(plate_a)과 다음 회전 막대(bar_*)
-// 아래: 아케이드 상태 글자, 지금 할 행동판(plate_b)과 그 양 끝 위 SPACE·ENTER 키 그림(깜빡임),
-//       양쪽 1P·2P 칸(hp_1p·hp_2p): 이름, 강화 단계 하트, 프랍으로 바뀌면 마크(mark_*)
+// 아래: 상태 글자, 지금 할 행동판(plate_b)과 그 양 끝 위 SPACE·ENTER 키 그림(깜빡임)
+// (아래 양쪽 1P·2P 칸은 2026-12-12에 없앰. 그 판 그림 hp_1p를 위 체력판으로 씀)
 public sealed class HudView : IUIView<HudModel>
 {
     private const int HeartSlots = 5;
@@ -14,14 +14,15 @@ public sealed class HudView : IUIView<HudModel>
     private static readonly float[] SlotX = { 143f, 185f, 227f, 270f, 313f };
     private const float PanelWidth = 366f;
     private const float PanelHeight = 108f;
-    private const float PanelScale = 1.2f;
+    private const float PanelScale = 0.95f;
     private const int CourseMarks = 8;
 
     private readonly RectTransform _root;
     private readonly Text _title;
     private readonly Text _score;
     private readonly RectTransform _scorePlate;
-    private readonly Image[] _health = new Image[8];
+    private readonly RectTransform _healthPanel;
+    private readonly Image[] _health = new Image[HeartSlots];
     private readonly RectTransform _sectorPlate;
     private readonly Text _sectors;
     private readonly RectTransform _turnRow;
@@ -36,14 +37,6 @@ public sealed class HudView : IUIView<HudModel>
     private readonly Text _status;
     private readonly Image _hintPanel;
     private readonly Text _hint;
-    private readonly Text _player1;
-    private readonly Text _player2;
-    private readonly Image[] _levels1 = new Image[HeartSlots];
-    private readonly Image[] _levels2 = new Image[HeartSlots];
-    private readonly Image _mark1;
-    private readonly Image _mark2;
-    private string _markName1;
-    private string _markName2;
     private readonly Image _spaceKey;
     private readonly Image _enterKey;
 
@@ -92,13 +85,18 @@ public sealed class HudView : IUIView<HudModel>
         _scorePlate = UIBuild.Rect("Score", _root, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40f, -164f), new Vector2(198f * 0.95f, 90f * 0.95f));
         UIBuild.Picture(_scorePlate, "score");
         _score = UIBuild.Label(UIBuild.Fill("Text", _scorePlate, 12f), 44, UIBuild.Paper, TextAnchor.MiddleCenter, true);
-        for (int i = 0; i < _health.Length; i++)
+        // 체력판: 왼쪽 큰 하트 + 하트 다섯 칸(hp_1p). 점수판 오른쪽에 둔다.
+        _healthPanel = UIBuild.Rect("Health", _root, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(236f, -207f), new Vector2(PanelWidth * PanelScale, PanelHeight * PanelScale));
+        UIBuild.Picture(_healthPanel, "hp_1p");
+        for (int i = 0; i < HeartSlots; i++)
         {
-            RectTransform heart = UIBuild.Rect("Heart" + i, _root, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(240f + i * 52f, -207f), new Vector2(48f, 46f));
-            _health[i] = UIBuild.Picture(heart, "heart_full");
+            RectTransform slot = UIBuild.Rect("Heart" + i, _healthPanel, new Vector2(SlotX[i] / PanelWidth, 0.5f), new Vector2(SlotX[i] / PanelWidth, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f * PanelScale, 44f * PanelScale));
+            _health[i] = UIBuild.Picture(slot, "heart_full");
             _health[i].preserveAspect = true;
-            heart.gameObject.SetActive(false);
+            slot.gameObject.SetActive(false);
         }
+
+        _healthPanel.gameObject.SetActive(false);
 
         // 3줄(결계): 구역 상태판과 다음 회전 막대
         _sectorPlate = UIBuild.Rect("Sectors", _root, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -258f), new Vector2(980f, 62f));
@@ -138,10 +136,6 @@ public sealed class HudView : IUIView<HudModel>
         _spaceKey = KeyPicture("SpaceKey", -380f, "key_space");
         _enterKey = KeyPicture("EnterKey", 380f, "key_enter");
 
-        // 아래 양쪽 1P·2P 칸
-        _player1 = PlayerPanel("Player1", false, "hp_1p", UIBuild.Sword, _levels1, out _mark1);
-        _player2 = PlayerPanel("Player2", true, "hp_2p", UIBuild.Wand, _levels2, out _mark2);
-
         _root.gameObject.SetActive(false);
     }
 
@@ -154,32 +148,6 @@ public sealed class HudView : IUIView<HudModel>
         return image;
     }
 
-    // 하트 그림판(왼쪽 큰 하트 + 하트 다섯 칸)과 그 위 이름. right면 오른쪽 아래에 둔다.
-    private Text PlayerPanel(string name, bool right, string art, Color color, Image[] levels, out Image mark)
-    {
-        float anchorX = right ? 1f : 0f;
-        float width = PanelWidth * PanelScale;
-        float height = PanelHeight * PanelScale;
-        RectTransform panel = UIBuild.Rect(name, _root, new Vector2(anchorX, 0f), new Vector2(anchorX, 0f), new Vector2(anchorX, 0f), new Vector2(right ? -18f : 18f, 12f), new Vector2(width, height));
-        UIBuild.Picture(panel, art);
-        for (int i = 0; i < HeartSlots; i++)
-        {
-            RectTransform slot = UIBuild.Rect("Level" + i, panel, new Vector2(SlotX[i] / PanelWidth, 0.5f), new Vector2(SlotX[i] / PanelWidth, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f * PanelScale, 44f * PanelScale));
-            levels[i] = UIBuild.Picture(slot, "heart_empty");
-            levels[i].preserveAspect = true;
-            slot.gameObject.SetActive(false);
-        }
-
-        // 프랍 변신 마크: 왼쪽 큰 하트 자리를 덮는다.
-        RectTransform markRect = UIBuild.Rect("Mark", panel, new Vector2(55f / PanelWidth, 0.5f), new Vector2(55f / PanelWidth, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(118f, 124f));
-        mark = UIBuild.Picture(markRect, null);
-        mark.preserveAspect = true;
-        markRect.gameObject.SetActive(false);
-
-        RectTransform label = UIBuild.Rect("Name", panel, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0f), new Vector2(0f, 2f), new Vector2(-24f, 44f));
-        return UIBuild.Label(label, 30, color, TextAnchor.MiddleCenter, true);
-    }
-
     public void Show(HudModel model)
     {
         UIBuild.Show(_root, model.Visible);
@@ -188,6 +156,7 @@ public sealed class HudView : IUIView<HudModel>
         UIBuild.Set(_title, model.Title);
         UIBuild.Show(_scorePlate, model.Needed > 0);
         UIBuild.Set(_score, model.Done + " / " + model.Needed);
+        UIBuild.Show(_healthPanel, model.HealthMax > 0);
         for (int i = 0; i < _health.Length; i++)
         {
             bool shown = i < model.HealthMax;
@@ -208,14 +177,6 @@ public sealed class HudView : IUIView<HudModel>
         UIBuild.Show(_hintPanel, !string.IsNullOrEmpty(model.Hint));
         UIBuild.Set(_hint, model.Hint);
 
-        UIBuild.Show(_player1.transform.parent, model.PlayerPanels);
-        UIBuild.Show(_player2.transform.parent, model.PlayerPanels);
-        UIBuild.Set(_player1, model.Player1);
-        UIBuild.Set(_player2, model.Player2);
-        ShowLevels(_levels1, model.Level1, model.LevelMax);
-        ShowLevels(_levels2, model.Level2, model.LevelMax);
-        ShowMark(_mark1, model.Mark1, ref _markName1);
-        ShowMark(_mark2, model.Mark2, ref _markName2);
 
         float blink = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 5f));
         ShowKey(_spaceKey, model.SpaceKey, blink);
@@ -250,26 +211,6 @@ public sealed class HudView : IUIView<HudModel>
         Vector2 anchor = new Vector2(Mathf.Clamp01(at), 0.5f);
         rect.anchorMin = anchor;
         rect.anchorMax = anchor;
-    }
-
-    private static void ShowLevels(Image[] slots, int level, int max)
-    {
-        for (int i = 0; i < slots.Length; i++)
-        {
-            bool shown = i < max;
-            UIBuild.Show(slots[i], shown);
-            if (shown) slots[i].sprite = UIBuild.Art(i < level ? "heart_full" : "heart_empty");
-        }
-    }
-
-    private static void ShowMark(Image image, string name, ref string shown)
-    {
-        if (shown == name) return;
-
-        shown = name;
-        image.sprite = UIBuild.Art(name);
-        image.color = Color.white;
-        image.gameObject.SetActive(image.sprite != null);
     }
 
     private static void ShowKey(Image image, bool visible, float blink)

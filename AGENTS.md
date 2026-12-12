@@ -57,7 +57,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
 - 화면 UI는 두 가지입니다. 모두 코드로 만든 uGUI(`GameUIHelper`, 기준 해상도 1920×1080, 정렬 100. 컷씬 가림막 1000보다 아래)입니다.
-  - HUD(`HudPresenter` → `HudView`): 단계·미션·완료 횟수, 결계 구역 상태, 남은 시간, 지금 할 행동(규칙의 `Hint`), 1P·2P 형태와 강화, 아케이드 상태. 게임플레이 중에만 보입니다.
+  - HUD(`HudPresenter` → `HudView`): 단계·미션·완료 횟수, 결계 구역 상태, 남은 시간, 지금 할 행동(규칙의 `Hint`), 광차 공용 체력판(좌상단, `hp_1p` 판에 하트 다섯 칸. 체력이 없는 미니게임에서는 숨김), 아케이드 상태. 아래 양쪽 1P·2P 칸은 2026-12-12에 없앴습니다. 게임플레이 중에만 보입니다.
   - 대사·안내(`DialoguePresenter` → `DialogueView`): 방 소개 카드, 큰 글자(시작!, 성공!, 강화, 변신, 카운트다운), 마녀 말풍선, 아케이드 진행 기록.
 - 두 Presenter는 `UpdateType.Frame`(`UI.Tick`)마다 모델을 다시 만들고, View는 글자가 바뀔 때만 다시 씁니다.
 - 잠깐 띄우는 문구는 `UI.Feed`(`UIFeed`)에 요청합니다(`ShowIntro`, `ShowBanner`, `Say`, `Post`). 시간이 지나면 사라집니다. Flow 쪽(`EventHandler.cs`, `SequenceFlow`, `WitchHouse`, `ArcadeFlow`)이 요청하며 이벤트를 발행하지 않습니다.

@@ -18,6 +18,10 @@ public sealed class PlayerUnit : MonoBehaviour
     public float FacePropHeight = 0.6f;
     public float FaceSize = 0.4f;
     public float FaceForward = 0.12f;
+    // 기본 무기일 때 얼굴판을 모델 어느 부분보다도 카메라 쪽에 낸다(지팡이처럼 얼굴 자리가 두꺼운 모델). 1P(검)는 끈다.
+    public bool FaceInFront;
+    // 기본 무기일 때 얼굴을 화면 가로로 옮기는 거리(월드, 음수면 왼쪽)
+    public float FaceShiftX;
 
     public int PlayerIndex;
 
@@ -156,7 +160,7 @@ public sealed class PlayerUnit : MonoBehaviour
         {
             anchor = feet + Vector3.up * HeightOffset * 1.5f;
         }
-        else if (_baseForm || _formRenderers == null || _formRenderers.Length == 0)
+        else if (_formRenderers == null || _formRenderers.Length == 0)
         {
             anchor = feet + Vector3.up * FormScale * FaceHeight;
         }
@@ -168,9 +172,21 @@ public sealed class PlayerUnit : MonoBehaviour
                 if (_formRenderers[i] != null) bounds.Encapsulate(_formRenderers[i].bounds);
             }
 
-            anchor = new Vector3(bounds.center.x, bounds.min.y + bounds.size.y * FacePropHeight, bounds.center.z);
+            // 모델 겉면까지의 거리(카메라 쪽). 얼굴을 그보다 앞에 두어야 모델에 파묻히지 않는다.
             Vector3 extents = bounds.extents;
-            forward = Mathf.Abs(extents.x * toCamera.x) + Mathf.Abs(extents.z * toCamera.z) + 0.05f;
+            float surface = Mathf.Abs(extents.x * toCamera.x) + Mathf.Abs(extents.z * toCamera.z) + 0.05f;
+            if (_baseForm)
+            {
+                // 기본 무기: 모델 높이 비율 자리. FaceInFront면 얼굴판이 모델 어느 부분보다도 카메라 쪽에 오도록 낸다
+                // (지팡이 머리처럼 두꺼운 곳에 두면 모델 속에 파묻혀 안 보였다).
+                anchor = feet + Vector3.up * FormScale * FaceHeight + cameraTransform.right * FaceShiftX;
+                if (FaceInFront) forward = Mathf.Max(FaceForward, FrontOf(bounds, anchor, toCamera) + 0.05f);
+            }
+            else
+            {
+                anchor = new Vector3(bounds.center.x, bounds.min.y + bounds.size.y * FacePropHeight, bounds.center.z);
+                forward = surface;
+            }
         }
 
         Transform faceTransform = _face.transform;
@@ -179,6 +195,14 @@ public sealed class PlayerUnit : MonoBehaviour
         float width = Mathf.Max(0.0001f, _face.sprite.bounds.size.x);
         float parentScale = Mathf.Max(0.0001f, transform.lossyScale.x);
         faceTransform.localScale = Vector3.one * (FaceSize / width / parentScale);
+    }
+
+    // anchor에서 dir 쪽으로 bounds의 가장 먼 꼭짓점까지 거리
+    private static float FrontOf(Bounds bounds, Vector3 anchor, Vector3 dir)
+    {
+        Vector3 min = bounds.min - anchor;
+        Vector3 max = bounds.max - anchor;
+        return Mathf.Max(min.x * dir.x, max.x * dir.x) + Mathf.Max(min.y * dir.y, max.y * dir.y) + Mathf.Max(min.z * dir.z, max.z * dir.z);
     }
 
     // 공유 머티리얼을 건드리지 않도록 프로퍼티 블록으로 색을 바꾼다.
