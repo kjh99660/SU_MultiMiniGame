@@ -180,6 +180,14 @@ public sealed class GameUnitHelper
         }
     }
 
+    // 플레이어 모습의 범위(월드). 없으면 false
+    public bool TryGetBounds(int slot, int playerIndex, out Bounds bounds)
+    {
+        bounds = default;
+        PlayerUnit unit = Get(slot, playerIndex);
+        return unit != null && unit.gameObject.activeInHierarchy && unit.TryGetBounds(out bounds);
+    }
+
     private PlayerUnit Get(int slot, int playerIndex)
     {
         if (slot < 0 || slot >= _slots.Count) return null;

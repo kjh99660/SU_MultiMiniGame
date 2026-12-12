@@ -32,6 +32,21 @@ public static class UIBuild
         }
     }
 
+    // 기획 웹 빌드의 키캡 글꼴(Galmuri11 Bold, SIL OFL). 없으면 기본 글꼴
+    private static Font _pixel;
+
+    public static Font Pixel
+    {
+        get
+        {
+            if (_pixel != null) return _pixel;
+
+            _pixel = Resources.Load<Font>("Fonts/Galmuri11-Bold");
+            if (_pixel == null) _pixel = Font;
+            return _pixel;
+        }
+    }
+
     public static RectTransform Rect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 position, Vector2 size)
     {
         GameObject go = new GameObject(name, typeof(RectTransform));

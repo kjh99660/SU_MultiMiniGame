@@ -47,6 +47,32 @@ public sealed class PlayerUnit : MonoBehaviour
         SetColor(BodyColor);
     }
 
+    // 지금 보이는 모습(무기 모델, 없으면 몸)의 범위. 튜토리얼 배지 자리(HudView)에 쓴다.
+    public bool TryGetBounds(out Bounds bounds)
+    {
+        bounds = default;
+        bool found = false;
+        if (_formRenderers != null)
+        {
+            for (int i = 0; i < _formRenderers.Length; i++)
+            {
+                Renderer item = _formRenderers[i];
+                if (item == null || !item.enabled || !item.gameObject.activeInHierarchy) continue;
+                if (!found) bounds = item.bounds;
+                else bounds.Encapsulate(item.bounds);
+                found = true;
+            }
+        }
+
+        if (!found && _renderer != null && _renderer.enabled)
+        {
+            bounds = _renderer.bounds;
+            found = true;
+        }
+
+        return found;
+    }
+
     // position은 바닥 위의 발 위치다.
     public void Place(Vector3 position)
     {

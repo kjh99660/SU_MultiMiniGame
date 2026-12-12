@@ -57,11 +57,11 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - UI는 단방향입니다. View는 `ICommandQueue`에 Command를 넣기만 하고, Handler나 시스템이 상태를 바꾼 뒤 `UI.UpdateRequest<T>(type)`을 호출하면 Presenter가 모델을 읽어 `view.Show(model)`을 호출합니다.
 - `IPresenter` 구현체는 매개변수 없는 생성자가 있으면 `GameUISystem`이 리플렉션으로 자동 등록합니다.
 - 화면 UI는 두 가지입니다. 모두 코드로 만든 uGUI(`GameUIHelper`, 기준 해상도 1920×1080, 정렬 100. 컷씬 가림막 1000보다 아래)입니다.
-  - HUD(`HudPresenter` → `HudView`): 단계·미션·완료 횟수, 결계 구역 상태, 남은 시간, 지금 할 행동(규칙의 `Hint`), 광차 공용 체력판(좌상단, `hp_1p` 판에 하트 다섯 칸. 체력이 없는 미니게임에서는 숨김), 아케이드 상태. 아래 양쪽 1P·2P 칸은 2026-12-12에 없앴습니다. 게임플레이 중에만 보입니다.
-  - 대사·안내(`DialoguePresenter` → `DialogueView`): 방 소개 카드, 큰 글자(시작!, 성공!, 강화, 변신, 카운트다운), 마녀 말풍선, 아케이드 진행 기록.
+  - HUD(`HudPresenter` → `HudView`): 단계·미션·완료 횟수, 결계 구역 상태, 남은 시간, 지금 할 행동(규칙의 `Hint`), 광차 공용 체력판(좌상단, `hp_1p` 판에 하트 다섯 칸. 체력이 없는 미니게임에서는 숨김), 아케이드 상태. 아래 양쪽 1P·2P 칸은 2026-12-12에 없앴습니다. 게임플레이 중에만 보입니다. **첫 관문(광차)은 기획 웹 빌드 화면을 우선합니다(2026-12-12)**: `StoryFlow.WebRoom`이면 `HudModel.Web`이 켜지고 `HudView`가 기존 그림 HUD(`Classic`)를 통째로 숨긴 뒤 `WebHud`(`UI/WebHud.cs`)가 웹을 1920×1080으로 띄웠을 때의 픽셀 자리 그대로 그립니다: 위 왼쪽 관문 탭(`web_track_1~4`), 위 가운데 계기판(`web_dash`: 운행 단계·시계·남은 시간·하트·주행 거리 선)과 그 아래 알림 띠, 위 오른쪽 설정·소리·전체 화면 버튼 그림(`web_header_tools`, 누를 수 없음), 아래 어두운 띠와 1P·2P 카드(`web_player_p1·p2`, 초상 포함, 이름은 형태 이름), 부위 띠(`web_parts`, `web_pip_on·off`), 소개 카드(`web_gate_card`: 관문 문장 `web_crest_*`, 미리보기 `web_gate_preview_cart`, 역할 `web_gate_role_*`, 키 `web_gate_key_*`, 자물쇠 고리 `web_ring_*`·`web_seal(_open)`), 3·2·1 숫자판(`web_count`). 그림은 웹 화면에서 요소를 찍어 뜯은 것이고 글자만 코드로 씁니다. 키캡 글꼴은 웹과 같은 Galmuri11 Bold(`Resources/Fonts`, SIL OFL)입니다. 다른 관문은 기존 그림 HUD 그대로입니다. 광차 튜토리얼(2026-12-12, 기획 웹 빌드 `cart-lesson`·`cart-dashboard`): 규칙이 `IRuleGuide`를 구현하면 플레이어 모습 옆(1P 왼쪽, 2P 오른쪽, 탑승 중에는 머리 위 꼬리 달린 배지)에 "그림 + 키캡" 배지를 그립니다(`GuideBadge`, 그림 `HudArt/web_cue_p1·p2`, `web_kbd_p1·p2`, `web_glyph_*`, `web_tail_*`). 위치는 `GameUnitHelper.TryGetBounds`로 플레이어 모습의 범위를 화면에 투영해 정합니다. 코스 막대 아래에는 운행 단계판(`web_dash`: 탑승·폭주·몬스터 습격·정차·도착)과 1.25초 알림 띠(충돌 · 체력 −1은 붉게, 회피·격파·도약 성공 · 가속!)가 뜹니다. 배지 내용은 `CartGuide`(순수 C#, 웹 `guide`를 옮김)가 정하고, 코스 앞 절반에서 종류별로 처음 만나는 위험물은 큰 배지와 함께 `StoryFlow.TickPlay`가 판정 시간을 최대 34% 늦춥니다(1.85초, 틈 2.5초).
+  - 대사·안내(`DialoguePresenter` → `DialogueView`): 방 소개 카드, 큰 글자(시작!, 성공!, 강화, 변신, 카운트다운), 마녀 말풍선, 아케이드 진행 기록. 첫 관문(광차)은 이 카드 대신 웹 소개 카드(`WebHud`)를 씁니다.
 - 두 Presenter는 `UpdateType.Frame`(`UI.Tick`)마다 모델을 다시 만들고, View는 글자가 바뀔 때만 다시 씁니다.
 - 잠깐 띄우는 문구는 `UI.Feed`(`UIFeed`)에 요청합니다(`ShowIntro`, `ShowBanner`, `Say`, `Post`). 시간이 지나면 사라집니다. Flow 쪽(`EventHandler.cs`, `SequenceFlow`, `WitchHouse`, `ArcadeFlow`)이 요청하며 이벤트를 발행하지 않습니다.
-- 방 소개 문구는 규칙의 `IRuleBrief`(미션 설명, 1P·2P 할 일. 프로토타입 문구)에서 읽습니다. 캠페인 방은 소개 카드를 보는 동안 멈춰 있다가 행동 키를 누르거나 8초가 지나면 시작합니다(`RunFlow.Briefing`).
+- 방 소개 문구는 규칙의 `IRuleBrief`(미션 설명, 1P·2P 할 일. 프로토타입 문구)에서 읽습니다. 캠페인 방은 소개 카드를 보는 동안 멈춰 있다가 행동 키를 누르거나 8초가 지나면 시작합니다(`RunFlow.Briefing`). 스토리 원정의 관문 소개 카드는 기획 웹 빌드처럼 1P SPACE와 2P ENTER를 함께 꾹 눌러 자물쇠(`CoopHell.ReadyGate`)를 채워야 열립니다(2026-12-12 웹 우선).
 - 글꼴은 OS의 한글 글꼴(맑은 고딕 등)을 동적 글꼴로 씁니다(`UIBuild.Font`). TextMeshPro 한글 글꼴 에셋은 아직 없습니다.
 - ESC 일시정지(`PausePresenter` → `PauseView`, 정렬 1100으로 컷씬 가림막보다 위): 메뉴가 열리면 지금 방(구역)의 미션, 목표, 1P·2P 조작, 지금 할 행동과 게임 전체 규칙을 보여 줍니다. 열려 있는 동안 Flow(진행, 컷씬, 연출, 이벤트 처리), 문구 타이머, 음악이 멈춥니다.
 - 사이드 패널과 팝업은 2026-12-05에 지웠습니다.
@@ -73,7 +73,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 
 | 하위 객체 | 파일 | 역할 |
 | --- | --- | --- |
-| `StoryFlow` | `Flow/StoryFlow.cs` | 스토리 원정(캠페인). 기획 패키지 `CoopHell.Expedition`을 구동: 소개 카드(SPACE 또는 ENTER 한 번) → 3·2·1 → 플레이(0.05초 이하로 나눠 진행) → 부위 고르기/실패 변이 → 다음 관문, 결계(BossRoom) 구역 회전·형태 교정·시간 정지, 일반/진 엔딩. 맵과 화면은 관문 종류마다 뷰(`CartRule`, `ForgeRule`, `PrisonRule`, `BoardRule`)를 칸에 넣어 그림 |
+| `StoryFlow` | `Flow/StoryFlow.cs` | 스토리 원정(캠페인). 기획 패키지 `CoopHell.Expedition`을 구동: 소개 카드(1P SPACE + 2P ENTER 함께 꾹, 자물쇠) → 3·2·1 → 플레이(0.05초 이하로 나눠 진행) → 부위 고르기/실패 변이 → 다음 관문, 결계(BossRoom) 구역 회전·형태 교정·시간 정지, 일반/진 엔딩. 맵과 화면은 관문 종류마다 뷰(`CartRule`, `ForgeRule`, `PrisonRule`, `BoardRule`)를 칸에 넣어 그림 |
 | `RunFlow` | `Flow/RunFlow.cs` | 단계(`StageIndex`), 칸별 규칙(뷰)과 맵 정보, 지금 입력을 받는 칸 |
 | `WitchHouse` | `Flow/WitchHouse.cs` | 마녀의 회전 결계(보스). 구역 회전, 예고, 저주, 제한시간 |
 | `CutsceneFlow` | `Flow/CutsceneFlow.cs` | 인트로·아웃트로 컷씬(장면, 자동 넘김, 리버스 인외! 시각). 화면은 `CutscenePresenter` → `CutsceneView`, 그림은 `Resources/Cutscene` |
@@ -161,6 +161,7 @@ AI 코딩 에이전트(Copilot, Claude, Codex 등)가 이 저장소에서 작업
 - 카메라 환경은 `CameraViewType.Side2D`(정면 직교)와 `CameraViewType.TiltedTop3D`(기울어진 원근 탑뷰) 두 가지이며, 방 맵 프리팹(`MinigameStage.View`)이 정합니다. 현재 세 방 모두 3D 탑뷰입니다.
 - 방, 마녀의 회전 결계, 아케이드 모두 `ShowSingle`로 전체 화면 한 칸을 씁니다. 결계가 돌면 정면 구역으로 카메라를 옮깁니다. `ShowSplit`(분할)과 `Highlight`는 남아 있지만 지금은 쓰지 않습니다.
 - 환경별 값과 배경색은 `Assets/Resources/Camera/GameCameraSettings.asset`에 있습니다. 설정의 `Target`은 미니게임 기준점에서의 상대 위치입니다.
+- 규칙이 `IRuleCamera`를 구현하면 그 시점을 씁니다. 광차(`CartRule`, 결계 구역 제외)는 기획 웹 빌드 `cameraFor`를 0.5배로 옮겼습니다: 높이 3(미니게임 기준점 기준)·아래로 30도는 개발 담당 지시로 고정(`EyeHeight`, `Pitch`), 뒤 거리와 시야각은 웹 값: 달리는 중 광차 뒤 5.15(웹 단위, 시야각 47.4 + 속도 2.4), 탑승 중 조금 더 뒤, 도착부터 뒤 8.05·시야각 49.6으로 약 1초.
 
 ### 화면 룩: 후처리와 툰 셰이더 (2026-12-12)
 

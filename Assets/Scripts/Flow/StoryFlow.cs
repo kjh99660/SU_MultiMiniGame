@@ -148,15 +148,28 @@ public sealed class StoryFlow
         return RunFlow.StageNames[Journey.Gate];
     }
 
-    // 화면이 열리면 소개 카드부터. SPACE 또는 ENTER 한 번이면 시작
+    // 화면이 열리면 소개 카드부터. 기획 웹 빌드처럼 1P SPACE와 2P ENTER를 함께 꾹 눌러 자물쇠를 채워야 시작(2026-12-12 웹 우선, ReadyGate)
+    // 첫 관문(광차)은 웹 소개 카드(HudView 웹 화면), 나머지 관문은 기존 소개 카드
     public void Open(GameFlowSystem flow)
     {
         flow.Run.ActiveSlot = 0;
         _gateAge = 0f;
         Phase = Step.Gate;
-        ShowBrief(flow.Run, 600f);
+        if (Gate != null) Gate.Sound -= OnSound;
+        Gate = new ReadyGate(Rules);
+        Gate.Sound += OnSound;
+        WebRoom = !IsBoss && flow.Run.GetRule(0) is CartRule;
+        if (!WebRoom) ShowBrief(flow.Run, 600f);
         Main.Instance.Input.ClearGameplay();
     }
+
+    // 지금 관문을 웹 화면(소개 카드, 계기판, 위·아래 틀)으로 그리는지. 첫 관문(광차)만
+    public bool WebRoom { get; private set; }
+    // 소개 카드 자물쇠(1P·2P 채움)
+    public ReadyGate Gate { get; private set; }
+    public bool AtGate => Phase == Step.Gate;
+    // 3·2·1 숫자. 세는 중이 아니면 0
+    public int Countdown => Phase == Step.Opening ? _openingShown : 0;
 
     private void ShowBrief(RunFlow run, float seconds)
     {
@@ -167,7 +180,7 @@ public sealed class StoryFlow
         string heading = IsBoss
             ? "마녀의 회전 결계 · 구역마다 " + Boss.Needed + "번 · " + Boss.Duration.ToString("0") + "초"
             : (Journey.Gate + 1) + "번째 관문 · " + CycleLabel + " · " + Journey.TimeLeft.ToString("0") + "초";
-        heading += "\nSPACE 또는 ENTER를 눌러 시작";
+        heading += IsBoss ? "" : "\n1P SPACE + 2P ENTER 함께 꾹 눌러 시작";
         Main.Instance.UI.Feed.ShowIntro(heading, IsBoss ? "마녀의 회전 결계 · " + rule.Name : rule.Name, brief?.Verb, brief?.Sword, brief?.Wand, seconds, RunFlow.IconOf(rule));
     }
 
@@ -183,9 +196,9 @@ public sealed class StoryFlow
         {
             case Step.Gate:
                 _gateAge += deltaTime;
-                if (_gateAge > GateLock && (a.Pressed || b.Pressed))
+                // 자물쇠가 채워지면(pinLock) 잠깐 뒤 열린다.
+                if (_gateAge > GateLock && Gate.Tick(deltaTime, a, b))
                 {
-                    Main.Instance.Audio.Play("pinLock");
                     Main.Instance.UI.Feed.HideIntro();
                     Phase = Step.Opening;
                     _openingLeft = OpeningTime;
@@ -237,13 +250,14 @@ public sealed class StoryFlow
         if (count > 0 && count != _openingShown)
         {
             _openingShown = count;
-            feed.ShowBanner(count.ToString(), BannerTone.Normal, OpeningTime / 3f + 0.05f);
+            // 웹 화면은 큰 글자 대신 위 가운데 숫자판(HudView)
+            if (!WebRoom) feed.ShowBanner(count.ToString(), BannerTone.Normal, OpeningTime / 3f + 0.05f);
             Main.Instance.Audio.Play(SoundId.Count);
         }
 
         if (_openingLeft > 0f) return;
 
-        feed.ShowBanner(Journey.Gate == 0 && !IsBoss ? "탑승!" : "시작!", BannerTone.Normal, 0.58f);
+        if (!WebRoom) feed.ShowBanner(Journey.Gate == 0 && !IsBoss ? "탑승!" : "시작!", BannerTone.Normal, 0.58f);
         Main.Instance.Audio.Play(SoundId.Go);
         Main.Instance.Input.ClearGameplay();
         Journey.Release();
@@ -254,6 +268,8 @@ public sealed class StoryFlow
     private void TickPlay(float deltaTime, InputFrame a, InputFrame b, GameFlowSystem flow)
     {
         double dt = Math.Min(MaxFrame, deltaTime);
+        // 광차 튜토리얼: 처음 만나는 위험물 앞에서 잠깐 시간을 늦춘다(기획 웹 cartGuide.advance).
+        if (Journey.ActiveCart != null && flow.Run.GetRule(ActiveSector) is CartRule cart && cart.Room == Journey.ActiveCart) dt *= cart.Guide.Advance(cart.Room, (float)dt);
         int slices = Math.Max(1, (int)Math.Ceiling(dt / SliceTime));
         double step = dt / slices;
         JourneyPhase result = JourneyPhase.Play;

@@ -30,6 +30,47 @@ public struct HudModel
     public float[] CourseMarks;
     // 결계 다음 회전까지 남은 비율(0~1). 없으면 -1
     public float TurnFill;
+    // ---- 튜토리얼 배지·계기판(기획 웹 cart-lesson·cart-dashboard, 2026-12-12) ----
+    // 배지를 그릴 칸(플레이어 모습을 찾을 때 쓴다). 없으면 -1
+    public int GuideSlot;
+    // 플레이어별 배지 키. null이면 숨김
+    public string GuideKey1;
+    public string GuideKey2;
+    public string GuideIcon;
+    public string GuideBreak;
+    public bool GuideLesson;
+    public bool GuideAbove;
+    // 운행 단계(탑승, 폭주 등)와 잠깐 뜨는 알림. 없으면 null
+    public string RideLabel;
+    public string Feedback;
+    public bool FeedbackDanger;
+    // ---- 기획 웹 빌드 화면(첫 관문 광차, 2026-12-12 웹 우선) ----
+    // true면 기존 그림 HUD 대신 웹 화면(위 왼쪽 관문 탭, 위 가운데 계기판, 아래 1P·2P 카드와 부위 띠, 위 오른쪽 버튼)을 그린다.
+    public bool Web;
+    // 관문 탭(0 광차 ~ 3 결계)
+    public int WebStage;
+    public string Name1;
+    public string Name2;
+    // 신체 부위 회수: 플레이어별 비트(부위 순서), 부위 수
+    public int Parts1;
+    public int Parts2;
+    public int PartCount;
+    // 소개 카드(자물쇠). Gate가 false면 숨김
+    public bool Gate;
+    public string GateTitle;
+    public string GateSub;
+    public string GateCrest;
+    public string GatePreview;
+    public string GateVerb;
+    public string GateRole1;
+    public string GateRole2;
+    public string GateKey1;
+    public string GateKey2;
+    public float GateFill1;
+    public float GateFill2;
+    public bool GateUnlocked;
+    // 3·2·1 숫자판. 0이면 숨김
+    public int Count;
 }
 
 // 잠깐 띄우는 문구. 값은 UIFeed에서 읽는다.

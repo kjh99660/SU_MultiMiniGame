@@ -289,6 +289,8 @@ public sealed class ForgeRule : IMinigameRule, IRuleBrief, IRuleSounds, IRuleVis
         Add(visuals, "forge_hearth", HearthX, 0f, hz, 0.8f);
         Add(visuals, "forge_flame", HearthX, 0.53f, hz - 0.05f, flicker, _clock * 40f % 360f);
         Add(visuals, "@light_fire", HearthX, 1.4f, hz, 1.6f * flicker);
+        // 화로 옆 석탄 더미(2026-12-12 아트 Coal.01). 플레이 구역(x ±4.55) 밖 왼쪽 앞
+        Add(visuals, "forge_coal", -5.5f, 0f, -2.75f, 0.9f, 20f);
 
         // 타격 불티
         for (int s = 0; s < _sparks.Count; s++)

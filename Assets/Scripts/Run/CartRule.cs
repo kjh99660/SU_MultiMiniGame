@@ -10,7 +10,7 @@ using CoopHell;
 // - 정차: 마지막 구간에 들어오면 화살표 선로에서 둘 다 S·↓
 // - 방: 코스 640, 체력 5, 108초. 결계 구역(trial): 코스 43을 목표 횟수만큼
 // 위치: 광차는 맵의 CartZ에 머물고, 앞쪽 위험물을 남은 거리만큼 앞(+z)에 그린다.
-public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues, IRuleHud, IRuleForms, IRuleCamera
+public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisuals, IRuleCues, IRuleHud, IRuleForms, IRuleCamera, IRuleGuide
 {
     private const float GapRadius = 2.07f;
     private const float HopHeight = 0.3f;
@@ -102,11 +102,16 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
     private float _dust = -1f;
     private float _shake;
     private float _guardPulse;
-    private float _park = 1f;
+    private float _park;
     private int _side = 1;
     private int _lastHealth;
+    private string _feedback;
+    private bool _feedbackDanger;
+    private float _feedbackAge = 99f;
 
     public CartRoom Room => _room;
+    // 튜토리얼 배지(기획 웹 cart-lesson). StoryFlow가 판정 전에 Advance를 부른다.
+    public CartGuide Guide { get; } = new CartGuide();
 
     public CartRule(CartRoom room)
     {
@@ -176,8 +181,11 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         AgeEffects(deltaTime);
 
         bool damaged = false;
+        _feedbackAge += deltaTime;
         for (int i = 0; i < _signals.Count; i++)
         {
+            string boost = Boost(_signals[i]);
+            if (boost != null) Notify(boost, false);
             switch (_signals[i])
             {
                 case "land":
@@ -215,6 +223,7 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             if (h.Type == Obstacle.Pit) continue;
 
             bool crash = h.State == RailState.Hit || damaged && h.Type == Obstacle.Rock;
+            if (crash && damaged) Notify(Impact(h.Type) + " · 체력 −1", true);
             string model = HazardModel(h);
             float lane = h.Type == Obstacle.Rock ? (float)_room.Lane : (float)h.Lane;
             if (crash)
@@ -233,7 +242,11 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
             }
         }
 
-        float park = _room.Phase == RailPhase.Boarding || _room.Phase == RailPhase.Resolving || _room.Phase == RailPhase.Won || _room.Phase == RailPhase.Lost ? 1f : 0f;
+        // 부딪힌 위험물을 못 찾았으면(틈 추락 등) 틈 추락으로 알린다.
+        if (damaged && !(_feedbackDanger && _feedbackAge == 0f)) Notify((_room.Pit != null || _room.Jump > 0 ? Impact(Obstacle.Pit) : "충돌") + " · 체력 −1", true);
+
+        // 카메라: 도착(결과)부터 높은 정차 시점으로 약 1초에 걸쳐 올라간다(웹 cameraFor의 park). 탑승 중에는 광차 바로 뒤.
+        float park = _room.Phase == RailPhase.Resolving || _room.Phase == RailPhase.Won || _room.Phase == RailPhase.Lost ? 1f : 0f;
         _park += (park - _park) * Math.Min(1f, deltaTime * 2.4f);
     }
 
@@ -258,12 +271,86 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
         }
     }
 
+    // ---- 계기판 알림(웹 cart-feedback) ----
+
+    private const float FeedbackTime = 1.25f;
+
+    private void Notify(string text, bool danger)
+    {
+        // 충돌 알림이 떠 있는 동안 가속 알림으로 덮지 않는다.
+        if (!danger && _feedbackDanger && _feedbackAge < FeedbackTime) return;
+        _feedback = text;
+        _feedbackDanger = danger;
+        _feedbackAge = 0f;
+    }
+
+    private static string Impact(Obstacle type)
+    {
+        switch (type)
+        {
+            case Obstacle.Rock: return "바위 충돌";
+            case Obstacle.Pit: return "끊어진 선로에 추락";
+            case Obstacle.Monster: return "고블린 공격에 맞음";
+            case Obstacle.Ward: return "유령 공격에 맞음";
+            case Obstacle.Skeleton: return "유령 해골 공격에 맞음";
+            default: return "마법탄 피격";
+        }
+    }
+
+    private string Boost(string signal)
+    {
+        if (_trial) return null;
+        switch (signal)
+        {
+            case "break": return "격파 · 가속!";
+            case "dodge": return "회피 · 가속!";
+            case "land": return _room.Phase == RailPhase.Rails || _room.Phase == RailPhase.Ambush ? "도약 성공 · 가속!" : null;
+            case "rockBreak": return "바위 분쇄 · 가속!";
+            case "barrelRam": return "통 돌진 · 가속!";
+            case "shockwave": return "망치 충격파 · 가속!";
+            case "keyUnlock": return "봉인 해제 · 가속!";
+            case "coopCombo": return "협동 콤보!";
+            case "shieldBlock": return "이지스 · 방어 성공!";
+            default: return null;
+        }
+    }
+
+    // ---- 튜토리얼 배지(IRuleGuide) ----
+
+    public string GuideKey(int player) => Guide.Key(player);
+    public string GuideIcon => Guide.Icon;
+    public string GuideBreak => Guide.BreakKey;
+    public bool GuideLesson => Guide.Lesson;
+    public bool GuideAbove => Guide.Boarding;
+
+    public string RideLabel
+    {
+        get
+        {
+            if (_room.Result == Outcome.Lost || _room.Pending == Outcome.Lost) return "운행 종료";
+            switch (_room.Phase)
+            {
+                case RailPhase.Boarding: return "탑승";
+                case RailPhase.Rails: return "폭주";
+                case RailPhase.Ambush: return "몬스터 습격";
+                case RailPhase.Braking: return "정차";
+                case RailPhase.Lost: return "운행 종료";
+                default: return "도착";
+            }
+        }
+    }
+
+    public string Feedback => _feedbackAge < FeedbackTime ? _feedback : null;
+    public bool FeedbackDanger => _feedbackDanger;
+
     // ---- 카메라 ----
 
-    // 광차 뒤에서 따라가는 카메라(방만. 결계 구역은 위에서 내려다보는 기본 카메라).
-    private const float ChaseHeight = 3.6f;
-    private const float ChaseBack = 3.6f;
-    private const float ChaseLook = 5f;
+    // 기획 웹 빌드 cameraFor(2026-12-12)를 옮긴 시점. 웹 좌표(선로 폭 2.98)를 우리 좌표(1.5)로 CameraScale배 한다.
+    // 높이와 각도는 개발 담당 지시로 고정: 높이 3, 아래로 30도(아래 EyeHeight·Pitch). 뒤 거리·좌우 따라가기·시야각은 웹 값.
+    // - 달리는 중: 광차 뒤 5.15(웹)에서 광차 선로를 따라간다. 시야각 47.4(속도에 따라 +2.4).
+    // - 탑승 중: 0.42초에 걸쳐 뒤 5.42→5.15로 다가오고 0.35 더 뒤. 출발 후 0.62초에 걸쳐 풀린다.
+    // - 도착(결과)부터: 뒤 8.05(웹), 시야각 49.6으로 물러난다.
+    // 결계 구역(trial)은 위에서 내려다보는 기본 카메라
     private bool Riding => _room.Phase == RailPhase.Rails || _room.Phase == RailPhase.Ambush || _room.Phase == RailPhase.Braking;
     private float Lane => (float)_room.Lane;
     private float Speed => (float)_room.Speed;
@@ -271,30 +358,48 @@ public sealed class CartRule : IMinigameRule, IRuleSounds, IRuleBrief, IRuleVisu
 
     public bool OverridePose => !_trial;
 
+    // 웹 좌표의 광차 x
+    private float WebX => LaneX(Lane) / CameraScale;
+    private float Park => Ease(_park);
+    private float Load => _room.Phase == RailPhase.Boarding ? Ease((float)_room.PhaseTime / 0.42f) : 1f;
+    private float BoardingLean => _room.Phase == RailPhase.Boarding ? 1f : _room.Phase == RailPhase.Rails ? 1f - Ease((float)_room.PhaseTime / 0.62f) : 0f;
+    private float Rush => Riding ? RuleMath.Clamp01(Speed / _max) * (1f - Park) : 0f;
+
+    // 2026-12-12 개발 담당 지시: 카메라 높이 Y 3(미니게임 기준점 기준), 아래로 30도. x·z와 시야각은 웹 cameraFor 그대로
+    private const float EyeHeight = 3f;
+    private const float Pitch = 30f;
+    private const float LookDistance = 5f;
+
     public WorldPosition Eye
     {
         get
         {
-            float x = LaneX(Lane);
-            float park = Ease(_park);
-            float ex = Lerp(x * 0.85f, RuleMath.Clamp(x * 0.9f - 1f, -1.25f, 1.25f), park);
-            float ey = Lerp(ChaseHeight, 5f, park) + (float)_room.Jump * JumpHeight * 0.28f;
-            float ez = Lerp(-ChaseBack, -5.2f, park);
-            return new WorldPosition(ex, ey, CartZ + ez);
+            float x = WebX;
+            float park = Park;
+            float bounce = Riding ? 0.09f * (float)Math.Sin(Distance * 5.7f) * Speed * 0.09f * CameraScale : 0f;
+            float ex = Lerp(x, RuleMath.Clamp(x * 0.9f - 1.98f, -2.5f, 2.5f), park);
+            float ez = Lerp(Lerp(-5.42f, -5.15f, Load) - 0.35f * BoardingLean, -8.05f, park);
+            float ey = EyeHeight + Lift * 0.28f + bounce;
+            return new WorldPosition(ex * CameraScale, ey, CartZ + ez * CameraScale);
         }
     }
 
+    // 눈에서 아래로 30도 방향(좌우는 웹처럼 정차 시점에서 광차 쪽으로 조금 돌림)
     public WorldPosition Target
     {
         get
         {
-            float x = LaneX(Lane);
-            float park = Ease(_park);
-            return new WorldPosition(Lerp(x * 0.85f, x * 0.79f, park), 0.4f, CartZ + Lerp(ChaseLook, 1.4f, park));
+            WorldPosition eye = Eye;
+            float park = Park;
+            float tx = Lerp(WebX, WebX * 0.79f, park) * CameraScale;
+            float rad = Pitch * (float)Math.PI / 180f;
+            float down = (float)Math.Sin(rad) * LookDistance;
+            float ahead = (float)Math.Cos(rad) * LookDistance;
+            return new WorldPosition(tx, eye.Y - down, eye.Z + ahead);
         }
     }
 
-    public float Fov => Lerp(52f + (Riding ? RuleMath.Clamp01(Speed / _max) * 2.4f : 0f), 50f, Ease(_park));
+    public float Fov => Lerp(47.4f + Rush * 2.4f, 49.6f, Park);
 
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
 

@@ -1,0 +1,27 @@
+newmtl brick_chimney
+Kd 0.620 0.360 0.260
+
+newmtl stone_1
+Kd 0.460 0.437 0.446
+
+newmtl stone_2
+Kd 0.420 0.399 0.407
+
+newmtl stone_3
+Kd 0.500 0.475 0.485
+
+newmtl stone_4
+Kd 0.400 0.380 0.388
+
+newmtl stone_5
+Kd 0.440 0.418 0.427
+
+newmtl stone_7
+Kd 0.380 0.361 0.369
+
+newmtl stone_8
+Kd 0.480 0.456 0.466
+
+newmtl stone_9
+Kd 0.430 0.408 0.417
+

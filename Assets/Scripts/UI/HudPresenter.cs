@@ -37,6 +37,7 @@ public sealed class HudPresenter : IPresenter
         model.Visible = true;
         model.Course = -1f;
         model.TurnFill = -1f;
+        model.GuideSlot = -1;
         model.CourseMarks = Marks;
         RunFlow run = flow.Run;
 
@@ -70,6 +71,8 @@ public sealed class HudPresenter : IPresenter
         model.Hint = story.Playing ? current?.Hint : null;
         model.TurnFill = story.TurnFill;
         if (current != null) Score(ref model, current);
+        if (story.Playing && current is IRuleGuide guide) Guide(ref model, guide, front);
+        if (story.WebRoom) Web(ref model, story, current);
         Keys(ref model);
         return model;
     }
@@ -88,6 +91,76 @@ public sealed class HudPresenter : IPresenter
         model.Course = hud.Course;
         model.CourseMarkCount = Math.Min(Marks.Length, hud.CourseMarkCount);
         for (int i = 0; i < model.CourseMarkCount; i++) Marks[i] = hud.CourseMark(i);
+    }
+
+    // 튜토리얼 배지와 계기판 문구
+    private static void Guide(ref HudModel model, IRuleGuide guide, int slot)
+    {
+        model.GuideSlot = slot;
+        model.GuideKey1 = guide.GuideKey(0);
+        model.GuideKey2 = guide.GuideKey(1);
+        model.GuideIcon = guide.GuideIcon;
+        model.GuideBreak = guide.GuideBreak;
+        model.GuideLesson = guide.GuideLesson;
+        model.GuideAbove = guide.GuideAbove;
+        model.RideLabel = guide.RideLabel;
+        model.Feedback = guide.Feedback;
+        model.FeedbackDanger = guide.FeedbackDanger;
+    }
+
+    // 기획 웹 빌드 화면(첫 관문)
+    private static readonly string[] Crests = { "rail", "anvil", "key", "ward" };
+
+    private static void Web(ref HudModel model, StoryFlow story, IMinigameRule rule)
+    {
+        CoopHell.Expedition journey = story.Journey;
+        model.Web = true;
+        model.WebStage = Math.Max(0, Math.Min(3, story.IsBoss ? 3 : journey.Gate));
+        string left = journey.Form(0);
+        string right = journey.Form(1);
+        model.Name1 = FormTools.Name(left);
+        model.Name2 = FormTools.Name(right);
+        CoopHell.Body body = journey.Body;
+        CoopHell.Part[] parts = StoryFlow.Rules.parts;
+        model.PartCount = parts.Length;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (body.Has(0, parts[i].id)) model.Parts1 |= 1 << i;
+            if (body.Has(1, parts[i].id)) model.Parts2 |= 1 << i;
+        }
+
+        // 웹 계기판에는 운행 단계가 늘 있다(시작 전에는 탑승).
+        if (string.IsNullOrEmpty(model.RideLabel) && rule is IRuleGuide guide) model.RideLabel = guide.RideLabel;
+        model.Count = story.Countdown;
+
+        if (!story.AtGate || story.Gate == null) return;
+
+        IRuleBrief brief = rule as IRuleBrief;
+        model.Gate = true;
+        model.GateTitle = rule != null ? rule.Name : story.RoomTitle(Main.Instance.Flow.Run);
+        model.GateSub = "같은 방향 · 함께 도약";
+        model.GateCrest = Crests[model.WebStage];
+        model.GatePreview = model.WebStage == 0 ? "web_gate_preview_cart" : null;
+        model.GateVerb = brief?.Verb;
+        model.GateRole1 = FormTools.Name(left) + " " + RoleVerb(left, 0) + " · 함께 이동/점프";
+        model.GateRole2 = FormTools.Name(right) + " " + RoleVerb(right, 1) + " · 함께 이동/점프";
+        model.GateKey1 = "SPACE 꾹";
+        model.GateKey2 = "ENTER 꾹";
+        model.GateFill1 = (float)story.Gate.Fill[0];
+        model.GateFill2 = (float)story.Gate.Fill[1];
+        model.GateUnlocked = story.Gate.Unlocked;
+        // 소개 카드 동안은 계기판·배지 없이 틀만
+        model.RideLabel = null;
+        model.Feedback = null;
+        model.GuideKey1 = model.GuideKey2 = null;
+    }
+
+    // 웹 gateRoles 첫 관문: "검 베기", "지팡이 사격"
+    private static string RoleVerb(string form, int player)
+    {
+        if (form == "sword") return "베기";
+        if (form == "wand") return "사격";
+        return player == 0 ? "공격" : "사격";
     }
 
     // 힌트에 SPACE·ENTER가 있으면 그 키 표시를 켠다.

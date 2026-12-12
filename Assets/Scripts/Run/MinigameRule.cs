@@ -291,6 +291,27 @@ public interface IRuleForms
 
 // 규칙이 매 프레임 정하는 카메라 자리(광차 방의 뒤따라가는 카메라). 입력을 받는 칸 규칙만 쓴다.
 // OverridePose가 true면 맵 기준점에서 Eye 자리에서 Target을 보고 시야각 Fov로 비춘다.
+// 튜토리얼 배지와 계기판 문구(기획 웹 빌드의 cart-lesson·cart-dashboard, 2026-12-12).
+// HudView가 배지를 화면의 플레이어 모습 옆(Above면 머리 위)에 그린다.
+public interface IRuleGuide
+{
+    // 플레이어별 키 글자. null이면 그 플레이어 배지를 숨긴다.
+    string GuideKey(int player);
+    // 배지 그림 이름(HudArt/web_glyph_<이름>). 없으면 null
+    string GuideIcon { get; }
+    // 1P 배지 아래 작은 글자("또는 SPACE"). 없으면 null
+    string GuideBreak { get; }
+    // 처음 만난 위험물이면 true(배지를 크게)
+    bool GuideLesson { get; }
+    // 머리 위 배지(탑승 안내)면 true, 아니면 몸 바깥쪽 옆
+    bool GuideAbove { get; }
+    // 계기판: 지금 운행 단계(탑승, 폭주, 정차 등). 없으면 null
+    string RideLabel { get; }
+    // 계기판 아래 잠깐 뜨는 알림(충돌, 가속 등). 없으면 null
+    string Feedback { get; }
+    bool FeedbackDanger { get; }
+}
+
 public interface IRuleCamera
 {
     bool OverridePose { get; }
